@@ -47,9 +47,10 @@ pub fn apply_rtk_filter(tool_name: &str, hint_cmd: Option<&str>, raw: &str) -> O
     {
         filter_ls_dir_output(raw)
     } else if cmd.contains("cargo ")
-        || cmd.contains("npm ")
-        || cmd.contains("pnpm ")
-        || head.contains("   Compiling ")
+        || cmd.contains("npm ") || cmd.contains("pnpm ")
+        || cmd.contains("pip ") || cmd.contains("pip3 ")
+        || cmd.contains("docker ") || cmd.contains("tsc") || cmd.contains("pytest")
+        || head.contains("   Compiling ") || head.contains("Requirement already satisfied:")
     {
         filter_build_noise(raw)
     } else {
@@ -213,19 +214,18 @@ fn filter_ls_dir_output(raw: &str) -> Option<String> {
 }
 
 fn filter_build_noise(raw: &str) -> Option<String> {
-    if contains_any_failure_marker(raw) || raw.contains("error:") || raw.contains("TS2") {
+    if contains_any_failure_marker(raw) || raw.contains("error:") || raw.contains("TS2") || raw.contains("ERROR") || raw.contains("FAILED") {
         return None;
     }
     let mut kept = Vec::new();
     let mut skipped = 0usize;
     for line in raw.lines() {
         let t = line.trim_start();
-        if t.starts_with("Compiling ")
-            || t.starts_with("Downloading ")
-            || t.starts_with("Downloaded ")
-            || t.starts_with("Fresh ")
-            || t.starts_with("Locking ")
-            || t.starts_with("Checking ")
+        if t.starts_with("Compiling ") || t.starts_with("Downloading ") || t.starts_with("Downloaded ")
+            || t.starts_with("Fresh ") || t.starts_with("Locking ") || t.starts_with("Checking ")
+            || t.starts_with("Requirement already satisfied:") || t.starts_with("Collecting ") || t.starts_with("Using cached ")
+            || t.starts_with("Progress: resolved") || t.starts_with(" ---> ") || t.starts_with("Pulling ")
+            || t.starts_with("Waiting ") || t.starts_with("Verifying Checksum ") || t.starts_with("Pull complete")
         {
             skipped += 1;
         } else if !t.is_empty() {

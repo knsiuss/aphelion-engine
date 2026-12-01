@@ -102,6 +102,7 @@ async fn e2e_multiturn_prefix_freeze_sse_dialects_gzip_and_429_passthrough() {
         mock_base.clone(),
         Some(Mutex::new(audit)),
     ));
+    state.policy.write().unwrap().adaptive_fallback = false;
     let proxy_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy_addr = proxy_listener.local_addr().unwrap();
     let proxy_state = Arc::clone(&state);

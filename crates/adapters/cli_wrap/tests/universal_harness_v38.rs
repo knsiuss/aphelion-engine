@@ -1,5 +1,6 @@
 use aphelion_cli::harness_io::{
-    default_harness_routes_path, load_harness_routes_from, strip_harness_prefix,
+    default_harness_routes_path, is_aphelion_loop_url, load_harness_routes_from,
+    strip_harness_prefix,
 };
 use aphelion_cli::ide_activator::{
     activate_integration_in, deactivate_integration_in, inspect_integrations_in,
@@ -29,6 +30,10 @@ fn dynamic_client_tag_detects_any_harness_without_hardcoded_list() {
         strip_harness_prefix("/h/mistral_vibe/v1/chat/completions"),
         Some(("mistral_vibe".to_owned(), "/v1/chat/completions".to_owned()))
     );
+    assert!(is_aphelion_loop_url("http://127.0.0.1:18787/h/mistral_vibe/v1"));
+    assert!(is_aphelion_loop_url("http://127.0.0.1:4000/h/claude_code"));
+    assert!(!is_aphelion_loop_url("http://127.0.0.1:4000/v1"));
+    assert!(!is_aphelion_loop_url("https://api.mistral.ai/v1"));
 }
 
 #[test]
@@ -88,6 +93,11 @@ fn universal_activator_learns_original_upstreams_and_restores_configs() {
     assert!(activate_integration_in(&tmp_home, "aider", base).unwrap().active);
     assert!(fs::read_to_string(tmp_home.join(".aider.conf.yml")).unwrap().contains("openai-api-base: http://127.0.0.1:18789/h/aider/v1"));
     assert!(!deactivate_integration_in(&tmp_home, "aider", base).unwrap().active);
+
+    // Re-activating on another Aphelion port (:4000) must NEVER overwrite learned upstream with :18787/h/...
+    assert!(activate_integration_in(&tmp_home, "mistral_vibe", "http://127.0.0.1:4000").unwrap().active);
+    let routes_after = load_harness_routes_from(&default_harness_routes_path(&tmp_home));
+    assert_eq!(routes_after.get("mistral_vibe").map(String::as_str), Some("http://127.0.0.1:4000/v1"));
 
     let _ = fs::remove_dir_all(&tmp_home);
 }

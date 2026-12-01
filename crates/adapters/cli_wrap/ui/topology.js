@@ -48,27 +48,45 @@ window.AphelionTopology = (() => {
     const cList = (topo.clients || []).slice(0, 7);
     const clean = (lastRows || []).filter(r => !T().cleanModel || T().cleanModel(r.provider, r.model));
     // Per-pair rows carry the real provider; upstream labels collapse every combo route to one host.
+    const recentModels = new Map();
+    const nowMs = Date.now();
+    (lastRecent || []).forEach(r => {
+      const m = T().cleanModel ? T().cleanModel("", r.model) : r.model;
+      if (!m) return;
+      const lab = T().pairLabel(r.provider, m), cur = recentModels.get(lab) || { label: lab, req_count: 0, avg_ttft_ms: 0, error_count: 0, health: "healthy", last_ms: 0 };
+      cur.req_count += 1;
+      cur.last_ms = Math.max(cur.last_ms, Number(r.timestamp_ms || 0));
+      if (Number(r.status_code || 200) >= 500) cur.error_count += 1;
+      recentModels.set(lab, cur);
+    });
     const uList = clean.length
       ? clean.slice(0, 9).map(r => {
-        const lab = T().pairLabel(r.provider, r.model), n = models.get(lab), cool = n && n.cool && Date.now() - n.cool < 60000;
+        const lab = T().pairLabel(r.provider, r.model), n = models.get(lab), cool = n && n.cool && nowMs - n.cool < 60000;
         return {
           label: lab, req_count: r.req, avg_ttft_ms: r.avg_ttft_ms, error_count: n && n.errs || 0,
           health: cool ? "cooldown_429" : n && n.errs >= 2 ? "degraded" : "healthy",
         };
       })
-      : (topo.upstreams || []).slice(0, 7);
+      : (recentModels.size ? [...recentModels.values()].slice(0, 9) : (topo.upstreams || []).slice(0, 7));
+    const activeClients = new Set((lastRecent || []).filter(r => nowMs - Number(r.timestamp_ms || 0) < 300000).map(r => mono(r.client || "CLI")));
+    const activeModels = new Set([...recentModels.values()].filter(m => nowMs - m.last_ms < 300000).map(m => m.label));
     K.drawClients(cList);
     const peak = K.drawModels(uList);
     cList.forEach(c => {
       const n = clients.get(mono(c.name));
       if (!n) return;
+      const isActive = activeClients.has(mono(c.name));
+      if (n.g) n.g.classList.toggle("is-hot", isActive);
       K.edge(`c:${n.key}`, T().inCable(n.pt)).classList.toggle("is-live", c.requests > 0);
     });
     uList.forEach(u => {
       const n = models.get(mono(u.label));
       if (!n) return;
+      const isActive = activeModels.has(mono(u.label));
+      if (n.g) n.g.classList.toggle("is-hot", isActive);
       const p = K.edge(`m:${n.key}`, T().outCable(n.pt));
       p.classList.toggle("is-live", u.req_count > 0);
+      p.classList.toggle("is-stream", isActive && !paused);
       p.style.strokeWidth = (1.2 + 2.6 * ((u.req_count || 0) / peak)).toFixed(2); // class pins 1.2
     });
     seedRelays();

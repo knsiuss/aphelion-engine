@@ -128,6 +128,7 @@ pub fn load_record(conn: &Connection, key: &LedgerKey) -> Option<FrozenSessionRe
         frozen_prefix_bytes: Vec::new(),
         frozen_messages: Vec::new(),
         frozen_file_hashes: meta.frozen_file_hashes,
+        frozen_file_contents: Default::default(),
         committed_len: meta.committed_len,
         compaction_epoch: meta.compaction_epoch,
         compacted_dropped_count: meta.compacted_dropped_count,

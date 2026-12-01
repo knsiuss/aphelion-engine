@@ -199,9 +199,10 @@ pub fn activate_integration(id: &str, proxy_base: &str) -> Result<IntegrationSta
 pub fn activate_integration_in(home: &Path, id: &str, proxy_base: &str) -> Result<IntegrationStatus, String> {
     let spec = HARNESSES.iter().find(|s| s.id == id).ok_or_else(|| format!("unsupported integration `{id}`"))?;
     let (path, _) = resolve_paths(home, id);
+    let keep_orig = |u: &String| !crate::harness_io::is_aphelion_loop_url(u) && !is_local_aphelion(u, proxy_base);
     let orig = read_configured_url(&path, spec.fmt)
-        .filter(|u| !is_local_aphelion(u, proxy_base))
-        .or_else(|| read_configured_url(&backup_path(&path), spec.fmt).filter(|u| !is_local_aphelion(u, proxy_base)));
+        .filter(keep_orig)
+        .or_else(|| read_configured_url(&backup_path(&path), spec.fmt).filter(keep_orig));
     if let Some(orig_url) = orig {
         let _ = save_harness_route_to(&default_harness_routes_path(home), id, &orig_url);
     }

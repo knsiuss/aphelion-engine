@@ -11,6 +11,7 @@ pub mod dialect_bridge;
 pub mod diet_gc;
 pub mod economizer;
 pub mod economizer_rules;
+pub mod file_diff;
 pub mod flight_recorder;
 pub mod ingress_anthropic;
 pub mod ingress_opt;

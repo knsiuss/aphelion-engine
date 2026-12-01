@@ -179,6 +179,8 @@
   const es = new EventSource("/api/events" + tokQuery);
   es.onopen = () => { S.live = true; link("live", "Live"); };
   es.onerror = () => link("off", "Offline");
+  let refreshTimer = null;
+  const scheduleRefresh = () => { if (!refreshTimer) refreshTimer = setTimeout(() => { refreshTimer = null; refresh(); }, 800); };
   es.addEventListener("request", e => {
     const ev = JSON.parse(e.data);
     if (!S.paused) {
@@ -192,6 +194,7 @@
     topo.pulse(ev);
     $("topo-empty").hidden = true;
     if (!S.paused) feed(true);
+    scheduleRefresh();
   });
   async function settings() {
     const [ac, cb, ig] = await Promise.all([
@@ -227,11 +230,19 @@
   }
   $("ac-save").addEventListener("click", async () => {
     const val = id => $(id).value.trim();
-    await post("/api/accounts", {
+    const res = await post("/api/accounts", {
       id: val("ac-id"), provider: val("ac-provider") || "custom", base_url: val("ac-url"), secret: val("ac-key"),
       dialect: $("ac-dialect").value, tier: $("ac-tier").value, enabled: true,
     });
-    $("ac-key").value = "";
+    const btn = $("ac-save");
+    if (res && res.ok) {
+      $("ac-key").value = "";
+      btn.textContent = "Saved";
+      setTimeout(() => (btn.textContent = "Save account"), 1400);
+    } else {
+      btn.textContent = "Error: ID & URL required";
+      setTimeout(() => (btn.textContent = "Save account"), 2000);
+    }
     settings();
   });
   $("cb-save").addEventListener("click", async () => {

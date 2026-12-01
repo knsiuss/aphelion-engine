@@ -161,10 +161,18 @@ pub(crate) fn optimize_tool_payload(
             let after = estimate_calibrated_tokens(&dedup);
             return Some((dedup, before.saturating_sub(after), false));
         }
-        record.frozen_file_hashes.insert(path, hash);
-        if is_read_tool(tool_name) {
-            return None;
+        let diff_hit = record.frozen_file_contents.get(&path).and_then(|prev| {
+            crate::file_diff::compute_compact_file_diff(&path, prev, raw)
+        });
+        record.frozen_file_hashes.insert(path.clone(), hash);
+        if raw.len() <= 65_536 && record.frozen_file_contents.len() < 32 {
+            record.frozen_file_contents.insert(path, raw.to_owned());
         }
+        if let Some(diff) = diff_hit {
+            let after = estimate_calibrated_tokens(&diff);
+            if after < before { return Some((diff, before - after, false)); }
+        }
+        if is_read_tool(tool_name) { return None; }
     }
 
     if let Some(tron) = try_encode_tron_table(raw) {
@@ -191,26 +199,17 @@ pub(crate) fn optimize_tool_payload(
 fn extract_file_read_path(tool_name: &str, raw: &str) -> Option<String> {
     if let Some(rest) = raw.strip_prefix("File:") {
         let path = rest.lines().next()?.trim();
-        if !path.is_empty() {
-            return Some(path.to_owned());
-        }
+        if !path.is_empty() { return Some(path.to_owned()); }
     }
     if is_read_tool(tool_name) {
         let first = raw.lines().next()?.trim();
-        if first.len() < 160 && (first.contains('/') || first.contains('.')) {
-            return Some(first.to_owned());
-        }
+        if first.len() < 160 && (first.contains('/') || first.contains('.')) { return Some(first.to_owned()); }
     }
     None
 }
-
 fn is_source_code_payload(raw: &str) -> bool {
-    raw.contains("```")
-        || raw.starts_with("File:")
-        || raw.contains("pub fn ")
-        || raw.contains("fn ")
-        || raw.contains("def ")
-        || raw.contains("export function ")
+    raw.contains("```") || raw.starts_with("File:") || raw.contains("pub fn ")
+        || raw.contains("fn ") || raw.contains("def ") || raw.contains("export function ")
 }
 
 /// Collapses runs of identical consecutive log lines (`[... repeated N more times ...]`).

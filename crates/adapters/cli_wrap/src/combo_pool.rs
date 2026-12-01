@@ -63,21 +63,25 @@ pub struct ComboPool {
     config: RwLock<ComboConfig>,
     rr_counter: AtomicUsize,
     escalated_sessions: RwLock<HashSet<String>>,
+    sticky_models: RwLock<HashMap<String, String>>,
 }
-
-impl Default for ComboPool {
-    fn default() -> Self {
-        Self::from_env()
-    }
-}
-
+impl Default for ComboPool { fn default() -> Self { Self::from_env() } }
 impl ComboPool {
     pub fn from_env() -> Self {
         Self {
             config: RwLock::new(load_combo_config_from_env()),
             rr_counter: AtomicUsize::new(0),
             escalated_sessions: RwLock::new(HashSet::new()),
+            sticky_models: RwLock::new(HashMap::new()),
         }
+    }
+    pub fn pin_session_model(&self, session_id: &str, model: &str) -> Option<String> {
+        let (sid, m) = (session_id.trim(), model.trim());
+        if sid.is_empty() || m.is_empty() { return None; }
+        let mut g = self.sticky_models.write().ok()?;
+        if g.len() > 512 { g.clear(); }
+        let prev = g.insert(sid.to_owned(), m.to_owned());
+        prev.filter(|p| p != m)
     }
 
     pub fn snapshot(&self) -> ComboConfig {
@@ -109,37 +113,28 @@ impl ComboPool {
     ) -> Vec<ResolvedSlot> {
         let req = requested_model.trim();
         let tick = self.rr_counter.fetch_add(1, Ordering::Relaxed);
+        let pinned = session_id.filter(|s| !s.is_empty()).and_then(|s| self.sticky_models.read().ok()?.get(s).cloned());
         if let Some(combo_name) = req.strip_prefix("combo:") {
-            let (mut targets, strategy) = self
-                .config
-                .read()
-                .ok()
+            let (mut targets, strategy) = self.config.read().ok()
                 .map(|g| (g.combos.get(combo_name).cloned().unwrap_or_default(), g.strategies.get(combo_name).copied().unwrap_or_default()))
                 .unwrap_or_default();
             if !targets.is_empty() {
                 if strategy == ComboStrategy::FlashFirst && targets.len() >= 2 && self.is_or_latch_escalated(session_id, escalate) {
                     targets.swap(0, 1);
-                } else if strategy == ComboStrategy::RoundRobin && targets.len() >= 2 {
+                } else if strategy == ComboStrategy::RoundRobin && targets.len() >= 2 && pinned.is_none() {
                     let shift = tick % targets.len();
                     targets.rotate_left(shift);
                 }
-                return expand_targets(&targets, tick, vault, quotas);
+                let mut expanded = expand_targets(&targets, tick, vault, quotas);
+                if let Some(ref pm) = pinned { expanded.sort_by_key(|s| usize::from(s.model != *pm)); }
+                return expanded;
             }
         }
-
         let mut slots = Vec::new();
-        if !req.is_empty() {
-            slots.push(plain_slot(req));
-        }
-        for fb in fallbacks {
-            let trimmed = fb.trim();
-            if !trimmed.is_empty() {
-                push_unique_slot(&mut slots, plain_slot(trimmed));
-            }
-        }
-        if adaptive {
-            self.append_adaptive_slots(req, tick, vault, quotas, &mut slots);
-        }
+        if !req.is_empty() { slots.push(plain_slot(req)); }
+        for fb in fallbacks { if !fb.trim().is_empty() { push_unique_slot(&mut slots, plain_slot(fb.trim())); } }
+        if adaptive { self.append_adaptive_slots(req, tick, vault, quotas, &mut slots); }
+        if let Some(ref pm) = pinned { slots.sort_by_key(|s| usize::from(s.model != *pm)); }
         slots
     }
 

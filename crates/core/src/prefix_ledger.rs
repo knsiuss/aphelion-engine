@@ -27,6 +27,7 @@ pub struct FrozenSessionRecord {
     pub frozen_prefix_bytes: Vec<u8>,
     pub frozen_messages: Vec<Value>,
     pub frozen_file_hashes: HashMap<String, u64>,
+    #[serde(default)] pub frozen_file_contents: HashMap<String, String>,
     pub committed_len: usize,
     pub compaction_epoch: u32,
     #[serde(default)]
@@ -37,7 +38,6 @@ pub struct FrozenSessionRecord {
     pub upstream_supports_cache: bool,
     pub cache_drop_breaker_tripped: bool,
 }
-
 impl FrozenSessionRecord {
     pub fn cache_hit_ratio(&self) -> f64 {
         if self.rolling_total_input == 0 {

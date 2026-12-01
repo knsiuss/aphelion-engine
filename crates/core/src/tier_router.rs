@@ -59,16 +59,19 @@ pub fn apply_tier_routing(
         return None;
     }
 
+    let is_side_call = is_stateless_side_call(&ir.root);
     let eligible = match mode.as_str() {
         "aggressive" => true,
         "safe" => {
-            // Sticky session protection: never break warm multi-turn sessions (`prior_turns >= 2`).
-            if prior_turns >= 2 && msg_count > 3 {
+            if is_side_call {
+                true
+            } else if prior_turns >= 2 && msg_count > 3 {
                 return None;
+            } else {
+                let has_code_fence = last_text.contains("```");
+                matches!(ir.workload, WorkloadClass::SingleTurnRagOrChat)
+                    || (msg_count <= 2 && !has_code_fence && est_tokens <= max_ctx)
             }
-            let has_code_fence = last_text.contains("```");
-            matches!(ir.workload, WorkloadClass::SingleTurnRagOrChat)
-                || (msg_count <= 2 && !has_code_fence && est_tokens <= max_ctx)
         }
         _ => false,
     };
@@ -81,6 +84,14 @@ pub fn apply_tier_routing(
     ir.model_id = fast_model.to_owned();
     ir.stage_stats.routed_fast_model = Some(fast_model.to_owned());
     Some(fast_model.to_owned())
+}
+
+/// Returns true for short tool-free side-calls (e.g. title gen, summaries) safe for `fast_model`.
+pub fn is_stateless_side_call(root: &Value) -> bool {
+    let no_tools = root.get("tools").and_then(Value::as_array).is_none_or(Vec::is_empty);
+    let msgs = root.get("messages").and_then(Value::as_array).map_or(0, Vec::len);
+    let max_tok = root.get("max_tokens").or_else(|| root.get("max_completion_tokens")).and_then(Value::as_u64);
+    no_tools && msgs <= 2 && max_tok.is_some_and(|t| t <= 512)
 }
 
 /// Returns true if the latest message is a deterministic mechanical step safe for `low`

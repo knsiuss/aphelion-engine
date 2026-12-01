@@ -3,25 +3,16 @@ use crate::combo_pool::ComboPool;
 use crate::config::GatewayConfig;
 use crate::failover::{dispatch_with_failover, CooldownTracker};
 use crate::quota_tracker::QuotaTracker;
-use crate::headers::{
-    decode_incoming_body_bounded, extract_model, has_bypass_header, parse_request_options,
-    UpstreamTargets,
-};
+use crate::headers::{decode_incoming_body_bounded, extract_model, has_bypass_header, parse_request_options, UpstreamTargets};
 use crate::provider_registry::{DEFAULT_GEMINI_BASE, DEFAULT_OLLAMA_BASE};
-use crate::public_guard::{
-    extract_tenant_hash, redact_path_query, render_health_json, MetricsRegistry, PublicConfig,
-    SlidingWindowLimiter,
-};
+use crate::public_guard::{extract_tenant_hash, redact_path_query, render_health_json, MetricsRegistry, PublicConfig, SlidingWindowLimiter};
 use crate::router::AutoRouter;
-use crate::sse_stream::{
-    apply_non_streaming_patch, copy_upstream_headers, reject_response, static_resp,
-    stream_sse_response,
-};
+use crate::sse_stream::{apply_non_streaming_patch, copy_upstream_headers, reject_response, static_resp, stream_sse_response};
 use crate::telemetry_sink::{finalize_turn, prepare_outbound, BoxBody};
 use crate::ui_api::{handle_ui_or_api, is_ui_or_api_path};
 use crate::ui_state::{detect_client_tag, RuntimePolicy, TelemetryEvent, TopologyTracker};
 use aphelion_core::sse_dialect::extract_usage_from_json;
-use aphelion_core::types::SessionState;
+use aphelion_core::types::{CompactMode, SessionState};
 use aphelion_core::workload::is_passthrough_path;
 use aphelion_telemetry::audit::AuditLedger;
 use aphelion_telemetry::ledger::SessionCostSummary;
@@ -150,9 +141,13 @@ async fn handle_request(
     let (harness_id, eff_path) = crate::harness_io::strip_harness_prefix(&path_and_query)
         .map(|(h, p)| (Some(h), p)).unwrap_or_else(|| (None, path_and_query.clone()));
     let body_json = serde_json::from_slice::<serde_json::Value>(&decoded_body).ok();
+    let self_host = headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
     let learned = harness_id.as_deref().and_then(|hid| {
         let rp = crate::harness_io::default_harness_routes_path(&crate::spawn::user_home_dir());
-        crate::harness_io::load_harness_routes_from(&rp).remove(hid)
+        crate::harness_io::load_harness_routes_cached(&rp).remove(hid).filter(|u| {
+            !crate::harness_io::is_aphelion_loop_url(u)
+                && (self_host.is_empty() || !u.to_ascii_lowercase().contains(&self_host))
+        })
     });
     let route = if let (Some(hid), Some(base)) = (&harness_id, learned) {
         if state.public_cfg.public_mode {
@@ -172,6 +167,10 @@ async fn handle_request(
         .map(|pol| { pol.apply_to_request(&mut req_opts, &headers); (pol.fallback_models.clone(), pol.adaptive_fallback) })
         .unwrap_or((Vec::new(), true));
     let client_tag = harness_id.unwrap_or_else(|| detect_client_tag(&headers));
+    if !headers.contains_key("x-aphelion-compact") && req_opts.compact_mode != CompactMode::Force
+        && matches!(client_tag.as_str(), "claude_code" | "claude-cli" | "codex_cli" | "codex") {
+        req_opts.compact_mode = CompactMode::Off;
+    }
     let (outbound_body, mut pending) = if should_bypass { (decoded_body, None) }
         else { prepare_outbound(&state, &decoded_body, req_opts, &route.provider_id, &client_tag) };
 
@@ -194,6 +193,9 @@ async fn handle_request(
     let (upstream_res, bridged) = (disp.response, disp.bridged_oai_to_anthropic);
     if let Some(ref mut turn) = pending {
         if !disp.model.is_empty() { turn.model = disp.model.clone(); }
+        if upstream_res.status().is_success() && state.combos.pin_session_model(&turn.session_id, &turn.model).is_some() {
+            turn.cache_break = true;
+        }
     }
 
     let status = StatusCode::from_u16(upstream_res.status().as_u16()).unwrap_or(StatusCode::OK);
@@ -208,8 +210,7 @@ async fn handle_request(
         }
         eprintln!("[aphelion] upstream HTTP {} on {}", status.as_u16(), redact_path_query(&path_and_query));
         return Ok(copy_upstream_headers(Response::builder().status(status).header("content-type", content_type), &upstream_headers)
-            .body(BoxBody::new(Full::new(err_bytes)))
-            .expect("error response"));
+            .body(BoxBody::new(Full::new(err_bytes))).expect("error response"));
     }
 
     if content_type.contains("text/event-stream") || content_type.contains("application/x-ndjson") {

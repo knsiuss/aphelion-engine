@@ -11,6 +11,17 @@ use std::convert::Infallible;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 pub type BoxBody = http_body_util::combinators::UnsyncBoxBody<Bytes, Infallible>;
+type PrefixTokCache = std::sync::Mutex<std::collections::HashMap<(String, String, usize), usize>>;
+static PREFIX_TOK_CACHE: std::sync::OnceLock<PrefixTokCache> = std::sync::OnceLock::new();
+
+fn cached_prefix_tokens(sid: &str, model: &str, bytes: &[u8]) -> usize {
+    let key = (sid.to_owned(), model.to_owned(), bytes.len());
+    let lock = PREFIX_TOK_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Ok(g) = lock.lock() { if let Some(&tok) = g.get(&key) { return tok; } }
+    let tok = count_payload_tokens(model, bytes);
+    if let Ok(mut g) = lock.lock() { if g.len() > 256 { g.clear(); } g.insert(key, tok); }
+    tok
+}
 
 pub struct PendingTurn {
     pub session_id: String,
@@ -27,6 +38,7 @@ pub struct PendingTurn {
     pub compaction_tokens_reclaimed: usize,
     pub ingress_saved_tokens: usize,
     pub escalate_to_frontier: bool,
+    pub cache_break: bool,
     pub started_at: Instant,
 }
 
@@ -39,9 +51,24 @@ pub fn prepare_outbound(
 ) -> (Vec<u8>, Option<PendingTurn>) {
     let model = extract_model(raw_body);
     let raw_tok = count_payload_tokens(&model, raw_body);
-    let Ok(mut guard) = state.session.lock() else {
-        return (raw_body.to_vec(), None);
-    };
+    let is_side = serde_json::from_slice::<serde_json::Value>(raw_body)
+        .is_ok_and(|v| aphelion_core::tier_router::is_stateless_side_call(&v));
+    if is_side {
+        let mut temp = aphelion_core::types::SessionState { request_options: opts, ..Default::default() };
+        let Ok(tr) = aphelion_core::prepare_request(raw_body, ExecutionProfile::Ephemeral, &mut temp)
+        else { return (raw_body.to_vec(), None); };
+        let opt_tok = if tr.body == raw_body { raw_tok } else { count_payload_tokens(&model, &tr.body) };
+        let st = &tr.metrics.stage_stats;
+        return (tr.body, Some(PendingTurn {
+            session_id: tr.metrics.session_id_hex, turn_index: 1, client: client_tag.to_owned(),
+            provider: normalize_provider_label(provider_id), model, raw_tokens: raw_tok, opt_tokens: opt_tok,
+            fallback_cache_read: 0, slm_routed: st.routed_fast_model.is_some(),
+            circuit_breaker_tripped: false, compaction_triggered: false, compaction_tokens_reclaimed: 0,
+            ingress_saved_tokens: st.ingress_saved_tokens, escalate_to_frontier: false, cache_break: false,
+            started_at: Instant::now(),
+        }));
+    }
+    let Ok(mut guard) = state.session.lock() else { return (raw_body.to_vec(), None); };
     guard.last_usage = None;
     guard.request_options = opts;
 
@@ -71,67 +98,44 @@ pub fn prepare_outbound(
         }
     }
 
-    let opt_tok = count_payload_tokens(&model, &transformed.body);
-    let fallback_cache = if guard.turn_index > 1 {
-        count_payload_tokens(&model, &guard.frozen_prefix_bytes)
+    let opt_tok = if transformed.body.len() == raw_body.len() && transformed.body == raw_body {
+        raw_tok
+    } else {
+        count_payload_tokens(&model, &transformed.body)
+    };
+    let fallback_cache = if guard.turn_index > 1 && !guard.frozen_prefix_bytes.is_empty() {
+        cached_prefix_tokens(&transformed.metrics.session_id_hex, &model, &guard.frozen_prefix_bytes)
     } else {
         0
     };
     let st = &transformed.metrics.stage_stats;
     let pending = PendingTurn {
-        session_id: transformed.metrics.session_id_hex,
-        turn_index: guard.turn_index,
-        client: client_tag.to_owned(),
-        provider: normalize_provider_label(provider_id),
-        model,
-        raw_tokens: raw_tok,
-        opt_tokens: opt_tok,
-        fallback_cache_read: fallback_cache,
+        session_id: transformed.metrics.session_id_hex, turn_index: guard.turn_index,
+        client: client_tag.to_owned(), provider: normalize_provider_label(provider_id), model,
+        raw_tokens: raw_tok, opt_tokens: opt_tok, fallback_cache_read: fallback_cache,
         slm_routed: st.routed_fast_model.is_some()
             || matches!(transformed.metrics.slm_route, SlmRouteDecision::CompiledSlm { .. }),
-        circuit_breaker_tripped: st.circuit_breaker_tripped,
-        compaction_triggered: st.macro_compaction_triggered,
-        compaction_tokens_reclaimed: st.compaction_tokens_reclaimed,
-        ingress_saved_tokens: st.ingress_saved_tokens,
+        circuit_breaker_tripped: st.circuit_breaker_tripped, compaction_triggered: st.macro_compaction_triggered,
+        compaction_tokens_reclaimed: st.compaction_tokens_reclaimed, ingress_saved_tokens: st.ingress_saved_tokens,
         escalate_to_frontier: transformed.metrics.complexity_deep || st.circuit_breaker_tripped,
-        started_at: Instant::now(),
+        cache_break: false, started_at: Instant::now(),
     };
     (transformed.body, Some(pending))
 }
 
 pub fn finalize_turn(
-    state: &ProxyState,
-    turn: PendingTurn,
-    usage: Option<UpstreamUsage>,
-    status_code: u16,
-    ttft_ms: u64,
-    total_ms: u64,
+    state: &ProxyState, turn: PendingTurn, usage: Option<UpstreamUsage>,
+    status_code: u16, ttft_ms: u64, total_ms: u64,
 ) {
     let u = usage.unwrap_or_default();
-    let cache_read = if u.cached_tokens > 0 {
-        u.cached_tokens
-    } else if (200..=299).contains(&status_code) {
-        turn.fallback_cache_read
-    } else {
-        0
-    };
-    let uncached = if u.input_tokens > 0 {
-        u.uncached_input_tokens
-    } else if (200..=299).contains(&status_code) {
-        turn.opt_tokens.saturating_sub(cache_read)
-    } else {
-        0
-    };
+    let cache_read = if u.cached_tokens > 0 { u.cached_tokens }
+        else if (200..=299).contains(&status_code) { turn.fallback_cache_read } else { 0 };
+    let uncached = if u.input_tokens > 0 { u.uncached_input_tokens }
+        else if (200..=299).contains(&status_code) { turn.opt_tokens.saturating_sub(cache_read) } else { 0 };
 
     state.metrics.record_request(
-        &turn.provider,
-        &turn.model,
-        status_code,
-        ttft_ms,
-        cache_read as u64,
-        uncached as u64,
-        u.output_tokens as u64,
-        u.reasoning_tokens as u64,
+        &turn.provider, &turn.model, status_code, ttft_ms,
+        cache_read as u64, uncached as u64, u.output_tokens as u64, u.reasoning_tokens as u64,
         turn.compaction_triggered,
     );
 
@@ -178,12 +182,9 @@ pub fn finalize_turn(
     let denom = cache_read + uncached + u.cache_creation_tokens;
     let cache_hit_pct = if denom == 0 { 0.0 } else { (cache_read as f64 * 100.0) / (denom as f64) };
     let mut badges = Vec::new();
-    if turn.compaction_triggered {
-        badges.push("COMPACTED".to_owned());
-    }
-    if turn.circuit_breaker_tripped {
-        badges.push("LOOP_STOPPED".to_owned());
-    }
+    if turn.compaction_triggered { badges.push("COMPACTED".to_owned()); }
+    if turn.circuit_breaker_tripped { badges.push("LOOP_STOPPED".to_owned()); }
+    if turn.cache_break { badges.push("CACHE_BREAK".to_owned()); }
 
     let ev = TelemetryEvent {
         timestamp_ms,

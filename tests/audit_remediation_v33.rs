@@ -211,6 +211,7 @@ async fn upstream_ratelimit_and_retry_after_headers_preserved_on_429() {
     });
 
     let state = Arc::new(ProxyState::new(mock_addr.clone(), mock_addr, None));
+    state.policy.write().unwrap().adaptive_fallback = false;
     let proxy_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy_base = format!("http://{}", proxy_listener.local_addr().unwrap());
     let server = tokio::spawn(run_proxy_server(proxy_listener, state));

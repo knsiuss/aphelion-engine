@@ -1,8 +1,27 @@
 use crate::proxy::ProxyState;
 use crate::ui_state::TelemetryEvent;
-use aphelion_core::flight_recorder::AuditFilter;
+use aphelion_telemetry::audit::AuditRecord;
+use aphelion_telemetry::audit_queries::{group_by_provider_model, summarize_records};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+
+fn event_to_record(ev: &TelemetryEvent) -> AuditRecord {
+    AuditRecord {
+        timestamp_ms: ev.timestamp_ms,
+        provider: ev.provider.clone(),
+        model: ev.model.clone(),
+        status_code: ev.status_code,
+        cache_read_tokens: ev.cached_in,
+        uncached_input_tokens: ev.uncached_in,
+        output_tokens: ev.output,
+        reasoning_tokens: ev.reasoning,
+        ttft_ms: ev.ttft_ms,
+        net_saved_usd: ev.net_saved_usd,
+        opt_tokens: ev.cached_in + ev.uncached_in,
+        raw_tokens: ev.cached_in + ev.uncached_in,
+        ..AuditRecord::default()
+    }
+}
 
 pub fn build_overview_json(state: &ProxyState) -> String {
     let policy = state.policy.read().map(|p| p.clone()).unwrap_or_default();
@@ -12,19 +31,24 @@ pub fn build_overview_json(state: &ProxyState) -> String {
         .map(|t| t.recent.iter().cloned().collect())
         .unwrap_or_default();
 
-    let (summary, groups, records) = if let Some(ref lock) = state.audit {
+    let (mut summary, mut groups, mut records) = if let Some(ref lock) = state.audit {
         if let Ok(db) = lock.lock() {
-            (
-                db.summarize().unwrap_or_default(),
-                db.group_stats(&AuditFilter::default()).unwrap_or_default(),
-                db.load_all().unwrap_or_default(),
-            )
+            let recs = db.recent_tail(1000).unwrap_or_default();
+            let refs: Vec<&AuditRecord> = recs.iter().collect();
+            (summarize_records(&refs), group_by_provider_model(&refs), recs)
         } else {
             Default::default()
         }
     } else {
         Default::default()
     };
+
+    if records.is_empty() && !recent.is_empty() {
+        records = recent.iter().map(event_to_record).collect();
+        let refs: Vec<&AuditRecord> = records.iter().collect();
+        summary = summarize_records(&refs);
+        groups = group_by_provider_model(&refs);
+    }
 
     let avg_ttft = if records.is_empty() {
         0
@@ -103,13 +127,28 @@ pub fn build_topology_json(state: &ProxyState) -> String {
             (c, u)
         })
         .unwrap_or_default();
-    let (sessions, hit_pct) = state
+    let (db_sessions, db_hit_pct) = state
         .audit
         .as_ref()
         .and_then(|l| l.lock().ok())
         .and_then(|db| db.summarize().ok())
-        .map(|s| (s.total_requests.min(1).max(clients.len()), s.cache_hit_pct()))
+        .map(|s| (s.total_requests.min(1), s.cache_hit_pct()))
         .unwrap_or((0, 0.0));
+    let hit_pct = if db_hit_pct > 0.0 {
+        db_hit_pct
+    } else {
+        let (c, u) = state
+            .topology
+            .lock()
+            .map(|t| {
+                t.recent.iter().fold((0usize, 0usize), |(ca, un), e| {
+                    (ca + e.cached_in, un + e.uncached_in)
+                })
+            })
+            .unwrap_or((0, 0));
+        if c + u > 0 { (c as f64 * 100.0) / ((c + u) as f64) } else { 0.0 }
+    };
+    let sessions = db_sessions.max(clients.len());
     json!({
         "clients": clients,
         "engine": {
