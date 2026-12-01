@@ -1,5 +1,6 @@
 use crate::defaults::{DEFAULT_CACHE_DROP_BREAKER_THRESHOLD, DEFAULT_MAX_LEDGER_SESSIONS};
 use serde::{Deserialize, Serialize};
+use xxhash_rust::xxh3::xxh3_64;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 
@@ -22,6 +23,9 @@ pub struct FrozenSessionRecord {
     pub frozen_messages: Vec<Value>,
     pub frozen_file_hashes: HashMap<String, u64>,
     #[serde(default)] pub frozen_file_contents: HashMap<String, String>,
+    /// XXH3 of the outbound `tools[]` array captured at freeze time (0 = never captured).
+    #[serde(default)]
+    pub frozen_tools_hash: u64,
     pub committed_len: usize,
     pub compaction_epoch: u32,
     #[serde(default)]
@@ -110,6 +114,15 @@ impl PrefixLedger {
             },
             model_id: model.to_owned(),
         }
+    }
+}
+
+/// Stable fingerprint of the outbound `tools[]` array. Any change after Turn-0 is a cache break
+/// the client caused, not one Aphelion caused, and is worth surfacing instead of silently paying.
+pub fn tools_fingerprint(root: &Value) -> u64 {
+    match root.get("tools") {
+        Some(tools) => xxh3_64(tools.to_string().as_bytes()),
+        None => 0,
     }
 }
 

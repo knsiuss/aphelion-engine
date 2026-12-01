@@ -183,3 +183,20 @@ Consequences, stated plainly:
 Net source change across v3.10 + v3.11: **12,586 → 11,064 lines of `src` (−12.1 %)**, with
 `cargo test --workspace` at 28 suites / 88 tests and `cargo clippy --workspace --all-targets --
 -D warnings` clean. Static reachability now reports **zero** unreferenced public items.
+
+---
+
+## v3.12 — two guarantees promoted from prose to code
+
+**Cache-churn alarm (`prefix_churn_detected`).** `FrozenSessionRecord::frozen_tools_hash` captures
+XXH3 of the outbound `tools[]` at freeze time and persists it with the prefix record. Any later turn
+whose `tools[]` fingerprint differs sets `StageStats::prefix_churn_detected`, which lands in the
+telemetry badges as `PREFIX_CHURN`. This does not prevent the churn — the client did it — but it
+turns the single most expensive silent failure in agent proxies into an observable event.
+Proof: `tools_churn_is_detected_and_stable_tools_stay_quiet`.
+
+**TRON emit gate.** A table is emitted only when `decode(encode(x)) == x` *and* the encoded form is
+at least 10% smaller than the input. Type-ambiguous cells (the string `"123"`, `"true"`, `"null"`)
+are refused because the decoder would coerce them; the payload stays plain JSON. This converts the
+documented −14pp accuracy risk of tabular transcoding into an impossible state.
+Proof: `tron_refuses_ambiguous_or_marginal_tables`, `tron_emitted_tables_always_round_trip`.

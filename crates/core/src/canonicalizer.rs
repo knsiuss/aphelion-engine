@@ -1,4 +1,4 @@
-use crate::prefix_ledger::replay_frozen_history;
+use crate::prefix_ledger::{self, replay_frozen_history};
 use crate::types::{NormalizedRequest, SessionState};
 use crate::CoreError;
 use serde_json::{Map, Value};
@@ -26,6 +26,14 @@ pub fn apply_prefix_lock(
         (a, b) => a.or(b),
     };
     let key = state.ledger_key(&ir.model_id);
+
+    // Turn-N only: a changed `tools[]` below the frozen prefix forces a full cache re-write.
+    let incoming_tools_hash = prefix_ledger::tools_fingerprint(&ir.root);
+    if let Some(record) = state.prefix_ledger.get(&key) {
+        if record.frozen_tools_hash != 0 && record.frozen_tools_hash != incoming_tools_hash {
+            ir.stage_stats.prefix_churn_detected = true;
+        }
+    }
 
     // Explicit `cache_control` breakpoints are Sacred Read-Only Zones: zero reordering.
     if state.system_has_cache_control
@@ -59,10 +67,9 @@ pub fn apply_prefix_lock(
         let bound = prefix_len.min(wire.len());
         state.frozen_prefix_len = bound;
         state.frozen_prefix_bytes = wire[..bound].to_vec();
-        state
-            .prefix_ledger
-            .get_or_insert_mut(key)
-            .frozen_prefix_bytes = state.frozen_prefix_bytes.clone();
+        let record = state.prefix_ledger.get_or_insert_mut(key);
+        record.frozen_prefix_bytes = state.frozen_prefix_bytes.clone();
+        record.frozen_tools_hash = incoming_tools_hash;
     } else {
         ir.root = canonicalize_root(&ir.root);
         let wire = serde_json::to_vec(&ir.root)?;

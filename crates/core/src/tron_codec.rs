@@ -1,6 +1,10 @@
 use crate::types::NormalizedRequest;
 use serde_json::{Map, Value};
 
+/// Minimum byte saving before an inbound table is worth transcoding. Below this the round-trip
+/// risk outweighs the token win; TRON claims start at 18%.
+const MIN_TRON_SAVING_PERCENT: usize = 10;
+
 /// Transcodes ONLY inbound homogeneous JSON arrays (>= 3 objects with identical keys)
 /// inside `tool_result`, `role == "tool"`, or OpenAI Responses `function_call_output` payloads
 /// into tabular `@tron[k1,k2,...]`. Outbound `tools[]` and `tool_calls` remain 100% standard JSON.
@@ -91,7 +95,16 @@ pub fn try_encode_tron_table(json_str: &str) -> Option<String> {
         rows.push(cells.join("|"));
     }
 
-    Some(rows.join("\n"))
+    // Emit only when the table is provably smaller AND round-trips exactly. A lossy or
+    // barely-smaller table costs the model accuracy and the client cache far more than the
+    // bytes it saves, so ambiguous cells (e.g. the string "123" decoding as a number) fall
+    // back to plain JSON.
+    let encoded = rows.join("\n");
+    if encoded.len() * 100 > json_str.len() * (100 - MIN_TRON_SAVING_PERCENT) {
+        return None;
+    }
+    let decoded = decode_tron_table(&encoded)?;
+    (decoded == Value::Array(items)).then_some(encoded)
 }
 
 /// Deterministic decoder for verifying lossless round-trip of `@tron[...]` tables.

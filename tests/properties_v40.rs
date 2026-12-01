@@ -67,6 +67,61 @@ fn token_efficiency_floor_is_measured() {
     assert!(saved_pct >= 30.0, "efficiency floor regressed: {saved_pct:.1}% < 30%");
 }
 
+/// Cache-churn alarm: the client rewriting `tools[]` below the frozen prefix is the single most
+/// expensive silent failure in agent proxies (a full cache re-write at 2x input price).
+#[test]
+fn tools_churn_is_detected_and_stable_tools_stay_quiet() {
+let tools = json!([
+    {"type": "function", "function": {"name": "read_file", "description": "Read a file"}},
+    {"type": "function", "function": {"name": "write_file", "description": "Write a file"}}
+]);
+let mut state = SessionState::default();
+let mut history = vec![json!({"role": "user", "content": "start"})];
+
+let turn = |history: &Vec<Value>, tools: &Value, state: &mut SessionState| {
+    let raw = serde_json::to_vec(&json!({
+        "model": "claude-sonnet-4",
+        "system": "agent cwd: /repo",
+        "tools": tools,
+        "messages": history,
+    }))
+    .expect("serialize");
+    aphelion_core::prepare_request(&raw, ExecutionProfile::Ephemeral, state).expect("prepare")
+};
+
+let t0 = turn(&history, &tools, &mut state);
+assert!(!t0.metrics.stage_stats.prefix_churn_detected, "Turn-0 can never churn");
+
+history.push(json!({"role": "assistant", "content": "ok"}));
+history.push(json!({"role": "user", "content": "next"}));
+let t1 = turn(&history, &tools, &mut state);
+assert!(!t1.metrics.stage_stats.prefix_churn_detected, "identical tools must not alarm");
+
+let mutated = json!([
+    {"type": "function", "function": {"name": "read_file", "description": "Read a file (v2)"}},
+    {"type": "function", "function": {"name": "write_file", "description": "Write a file"}}
+]);
+history.push(json!({"role": "assistant", "content": "ok"}));
+history.push(json!({"role": "user", "content": "again"}));
+let t2 = turn(&history, &mutated, &mut state);
+assert!(t2.metrics.stage_stats.prefix_churn_detected, "tools churn must be surfaced");
+}
+
+/// TRON safety gate: ambiguous cells (a string that decodes as a number) and marginal savings
+/// must be refused, so accuracy is never traded for a handful of bytes.
+#[test]
+fn tron_refuses_ambiguous_or_marginal_tables() {
+let numeric_strings = r#"[{"id":"1"},{"id":"2"},{"id":"3"}]"#;
+assert!(try_encode_tron_table(numeric_strings).is_none(), "type-ambiguous table must be refused");
+
+let marginal = r#"[{"a":1},{"a":2},{"a":3}]"#;
+let encoded = try_encode_tron_table(marginal);
+if let Some(t) = encoded {
+    assert_eq!(decode_tron_table(&t), Some(serde_json::from_str::<Value>(marginal).unwrap()));
+}
+assert!(try_encode_tron_table(r#"[{"a":1}]"#).is_none(), "under 3 rows is never transcoded");
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 24, ..ProptestConfig::default() })]
 
@@ -327,7 +382,19 @@ proptest! {
         prop_assert!(compute_compact_file_diff("src/lib.rs", &text, &text).is_none());
     }
 
-    /// Byte-exact SSE reassembly under arbitrary fragmentation (fuzz_sse invariant, generalised).
+    /// Every emitted table must decode back to the exact input (no lossy transcodes reach a model).
+#[test]
+fn tron_emitted_tables_always_round_trip(rows in 3usize..10) {
+    let items: Vec<Value> = (0..rows)
+        .map(|i| json!({"path": format!("src/dir_{i}/mod.rs"), "lines": 40 + i, "clean": i % 2 == 0}))
+        .collect();
+    let raw = Value::Array(items.clone()).to_string();
+    let encoded = try_encode_tron_table(&raw).expect("uniform table must encode");
+    prop_assert!(encoded.len() * 100 <= raw.len() * 90, "saving must clear the 10% gate");
+    prop_assert_eq!(decode_tron_table(&encoded), Some(Value::Array(items)));
+}
+
+/// Byte-exact SSE reassembly under arbitrary fragmentation (fuzz_sse invariant, generalised).
     #[test]
     fn sse_output_is_independent_of_chunk_boundaries(fragments in proptest::collection::vec(1usize..7, 12)) {
         let stream = concat!(

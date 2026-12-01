@@ -39,6 +39,7 @@ pub struct PendingTurn {
     pub ingress_saved_tokens: usize,
     pub escalate_to_frontier: bool,
     pub cache_break: bool,
+    pub prefix_churn: bool,
     pub started_at: Instant,
 }
 
@@ -65,6 +66,7 @@ pub fn prepare_outbound(
             fallback_cache_read: 0, slm_routed: st.routed_fast_model.is_some(),
             circuit_breaker_tripped: false, compaction_triggered: false, compaction_tokens_reclaimed: 0,
             ingress_saved_tokens: st.ingress_saved_tokens, escalate_to_frontier: false, cache_break: false,
+            prefix_churn: st.prefix_churn_detected,
             started_at: Instant::now(),
         }));
     }
@@ -118,7 +120,7 @@ pub fn prepare_outbound(
         circuit_breaker_tripped: st.circuit_breaker_tripped, compaction_triggered: st.macro_compaction_triggered,
         compaction_tokens_reclaimed: st.compaction_tokens_reclaimed, ingress_saved_tokens: st.ingress_saved_tokens,
         escalate_to_frontier: transformed.metrics.complexity_deep || st.circuit_breaker_tripped,
-        cache_break: false, started_at: Instant::now(),
+        cache_break: false, prefix_churn: st.prefix_churn_detected, started_at: Instant::now(),
     };
     (transformed.body, Some(pending))
 }
@@ -185,6 +187,7 @@ pub fn finalize_turn(
     if turn.compaction_triggered { badges.push("COMPACTED".to_owned()); }
     if turn.circuit_breaker_tripped { badges.push("LOOP_STOPPED".to_owned()); }
     if turn.cache_break { badges.push("CACHE_BREAK".to_owned()); }
+    if turn.prefix_churn { badges.push("PREFIX_CHURN".to_owned()); }
 
     let ev = TelemetryEvent {
         timestamp_ms,

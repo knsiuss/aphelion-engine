@@ -52,6 +52,8 @@ impl AuditSummary {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct PersistedPrefixMeta {
     frozen_file_hashes: HashMap<String, u64>,
+    #[serde(default)]
+    frozen_tools_hash: u64,
     committed_len: usize,
     compaction_epoch: u32,
     #[serde(default)]
@@ -90,6 +92,7 @@ pub fn save_record(
 ) -> Result<(), rusqlite::Error> {
     let meta = PersistedPrefixMeta {
         frozen_file_hashes: record.frozen_file_hashes.clone(),
+        frozen_tools_hash: record.frozen_tools_hash,
         committed_len: record.committed_len,
         compaction_epoch: record.compaction_epoch,
         compacted_dropped_count: record.compacted_dropped_count,
@@ -129,6 +132,7 @@ pub fn load_record(conn: &Connection, key: &LedgerKey) -> Option<FrozenSessionRe
         frozen_messages: Vec::new(),
         frozen_file_hashes: meta.frozen_file_hashes,
         frozen_file_contents: Default::default(),
+        frozen_tools_hash: meta.frozen_tools_hash,
         committed_len: meta.committed_len,
         compaction_epoch: meta.compaction_epoch,
         compacted_dropped_count: meta.compacted_dropped_count,

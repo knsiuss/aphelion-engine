@@ -137,6 +137,8 @@ CPU overhead (`ExecutionProfile::Ephemeral`, Criterion): `266 µs` (10 KB) | `1.
 ## Documentation
 
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — Sans-I/O pipeline design and wire invariants
+- [INVARIANTS.md](./INVARIANTS.md) — every guarantee, what proves it, and the counterexamples found
+- [COMPETITORS.md](./COMPETITORS.md) — primary-source comparison against gateways, compressors and other agent proxies
 - [BENCHMARKS.md](./BENCHMARKS.md) — ablation tables (historical) and Criterion latency numbers
 - [AGENTS.md](./AGENTS.md) — Hard invariants and `< 250` lines/file engineering rules
 

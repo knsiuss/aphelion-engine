@@ -128,6 +128,8 @@ pub struct StageStats {
     pub blocks_anchored: usize,
     pub validator_rollback: bool,
     pub routed_fast_model: Option<String>,
+    /// Client rewrote `tools[]` (or history) below the frozen prefix, invalidating the cache.
+    pub prefix_churn_detected: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
