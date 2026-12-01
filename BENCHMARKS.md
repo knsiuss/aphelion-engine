@@ -1,6 +1,6 @@
 # Aphelion Empirical Benchmarks (`BENCHMARKS.md`)
 
-All measurements below were collected offline using exact `tiktoken-rs` BPE tokenization (`o200k_base` / `cl100k_base`), the 9-stage ablation harness (`aphelion-bench-harness`) with **Active-Reference Pinning** and **Zero-HTTP-400 Contract Validation** enabled, and `Criterion` microbenchmarks (`benches/core_latency.rs`) in `--release` mode.
+All measurements below were collected offline using exact `tiktoken-rs` BPE tokenization (`o200k_base` / `cl100k_base`), the 9-stage ablation harness (removed from the workspace in v3.11; numbers kept for reference) with **Active-Reference Pinning** and **Zero-HTTP-400 Contract Validation** enabled, and `Criterion` microbenchmarks (`benches/core_latency.rs`) in `--release` mode.
 
 To avoid conflating KV-cache recovery with token compression, every table decomposes savings into two independent columns:
 - **Payload Saved:** Pure BPE token reduction savings compared against an **already-cached** baseline.

@@ -22,7 +22,7 @@ breakpoint, never change for the life of a session epoch.
 
 **Enforcement.** `canonicalizer::apply_prefix_lock` freezes `frozen_prefix_bytes` on Turn-0 and
 replays them verbatim on Turn-N. Every mutating stage bounds itself by
-`NormalizedRequest::mutable_ingress_start()` (`ingress_opt`, `compressor`, `optical_history`,
+`NormalizedRequest::mutable_ingress_start()` (`ingress_opt`, `compressor`,
 `verifier`). The only sanctioned way to rewrite history is `compaction::run_amortized_compaction`,
 which increments `compaction_epoch` and re-commits — i.e. it starts a *new* epoch instead of
 mutating the current one.
@@ -98,11 +98,10 @@ with the rest of the dead surface. Until a caller lands, I4 stays satisfied and 
 
 **Claim.** Code fences, inline code, JSON/XML, stacktraces and `tools[]` are `Protected`.
 `tron_codec` transcodes **only** inbound homogeneous JSON arrays inside `tool_result` payloads;
-outbound `tool_calls` stay standard JSON; `optical_history` never rasterizes active source files.
+outbound `tool_calls` stay standard JSON.
 
 **Enforcement.** `compressor` masks protected spans before rewriting; `tron_codec` refuses any
-array that is not homogeneous with identical keys; `optical_history::rasterize_if_eligible`
-excludes code payloads (`is_source_code_payload`).
+array that is not homogeneous with identical keys or that sits below the mutable window.
 
 **Proof.** `i5_tron_roundtrip_is_lossless` (`decode(encode(x)) == x` for arbitrary homogeneous
 arrays), `i5_tron_refuses_non_homogeneous_payloads` (heterogeneous arrays and non-JSON are left
@@ -159,3 +158,28 @@ helpers, `prefix_ledger::should_run_macro_compaction`, `defaults::DEFAULT_SSE_LO
 `tier_router::should_escalate_to_frontier`, `economizer::validate_slm_output`,
 `cli_audit::run_audit_summary`, and the `reasoning_to_action_ratio` / `ast_bloat_delta` /
 `cost_savings_pct` telemetry accessors.
+
+---
+
+## Removed in v3.11 (product-scope reduction)
+
+| Removed | Lines | Why |
+| :--- | ---: | :--- |
+| `crates/core/src/optical_history.rs` (`AgentOCR` rasterizer) | 203 | Required `fontdue` + `png` inside the Sans-I/O core; only paid off on vision backends, and no fixture ever exercised it in CI. |
+| `bench/harness` (9-stage ablation runner) | 663 | Reproduced the published tables in `BENCHMARKS.md`; `benches/core_latency.rs` remains as the enforced latency gate. |
+| `crates/distill` (LoRA/SFT exporter) | 136 | Exported a dataset nothing consumed; the compiled-SLM path it fed had no dispatcher. |
+| `bench/vllm_probe` (Prometheus GPU probe) | 87 | White-box vLLM verification only; no CI job ran it. |
+| `crates/adapters/ffi_wasm` (`cdylib`/`staticlib`) | 109 | No consumer in the repo; the shipped integration is `packages/middleware-js`. |
+
+Consequences, stated plainly:
+
+* `PipelineFlags::optical_history` is gone, so the safe-mode matrix has six stages, not seven.
+* The compiled-SLM route stays decision-plus-telemetry only. Nothing regressed, but nothing was
+  gained either — there is still no executor.
+* `fontdue` and `png` left the dependency graph entirely.
+* Invariant 5 loses its rasterization clause; the masking clauses for prose, TRON and `tools[]`
+  are unchanged and still property-tested.
+
+Net source change across v3.10 + v3.11: **12,586 → 11,064 lines of `src` (−12.1 %)**, with
+`cargo test --workspace` at 28 suites / 88 tests and `cargo clippy --workspace --all-targets --
+-D warnings` clean. Static reachability now reports **zero** unreferenced public items.

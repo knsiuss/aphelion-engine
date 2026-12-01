@@ -4,14 +4,13 @@
 
 Conventional token optimization fails when applied blindly: naive lexical compression destroys upstream KV-caches and corrupts code/JSON syntax, while adversarial prompt constraints (*"think briefly"*) trigger **analysis paralysis** in reasoning models.
 
-This system is engineered as a **Symbiotic Cognitive & Trajectory Prosthetic** built on a **Sans-I/O (Pure Transform Core)** architecture. It unifies hardware inference alignment, runtime trajectory garbage collection, lifecycle-aware prompt compression, tabular payload transcoding, optical history tiering, and compiled SLM routing:
+This system is engineered as a **Symbiotic Cognitive & Trajectory Prosthetic** built on a **Sans-I/O (Pure Transform Core)** architecture. It unifies hardware inference alignment, runtime trajectory garbage collection, lifecycle-aware prompt compression, tabular payload transcoding, and compiled SLM routing:
 
-1. **Zero-I/O Core:** All transformation logic operates strictly on byte slices and an incremental streaming finite-state machine (FSM) with zero network dependencies. The same core compiles into an ephemeral CLI wrapper (zero background daemon), a router middleware plugin (9Router / LiteLLM), or an in-process WASM/C-ABI SDK.
+1. **Zero-I/O Core:** All transformation logic operates strictly on byte slices and an incremental streaming finite-state machine (FSM) with zero network dependencies. The same core compiles into an ephemeral CLI wrapper (zero background daemon), a router middleware plugin (9Router / LiteLLM), or an in-process Node middleware.
 2. **Hardware & Neural Alignment:** Every transformation maps directly to internal inference engine mechanics—RadixAttention / PagedAttention KV-caching, RoPE attention windows, ViT visual patch caches, BPE subword tokenization, and RL stopping policies.
 3. **Multi-Modal & Multi-Tier Context Compression:**
    - **Prose & RAG (`LLMLingua-2` & `LongLLMLingua`):** `4x–20x` token-density pruning and U-shaped salience reordering on unstructured natural-language RAG passages, automatically adapting its scoring backend to runtime lifecycle constraints (`< 2ms` lexical scorer for ephemeral CLI vs. warm INT8 ONNX encoder for long-lived runtimes).
    - **Structured Tool Payloads (`TRON / TOON`):** `18%–27%` token savings by transcoding repetitive JSON arrays in `tool_result` responses into compact tabular notation.
-   - **Visual History (`AgentOCR`):** `> 50%` token savings on VLM backends by rasterizing archived terminal/DOM observation logs into cacheable monochrome image tiles.
 4. **BPE-Calibrated Trajectory Diet (`AgentDiet`):** Deterministically collapses superseded file reads and resolved error steps—governed by a **model-calibrated KV-Cache Amortization Watermark** so compaction never triggers unprofitable cache rewrites.
 5. **Prefix-Safe Soft Tool Governance & Compiled Workflow Routing (`TokenEconomizer` & `Workflow Compilation`):** Suppresses tool-space logit dilution via RoPE tail soft-gating without mutating frozen `tools[]` prefixes, trips a deterministic **Circuit Breaker** on repeating failure loops, and routes recurring stabilized sub-workflows to local compiled SLMs (`up to 100x` cost reduction).
 
@@ -30,7 +29,7 @@ flowchart LR
     subgraph Core [Pure Transform Core - Zero Network I/O]
         direction TB
         N[1. Dialect Normalizer & Two-Phase Session Guard\nOpenAI / Anthropic + cache_control + Workspace Hash]
-        C[2. Turn-0 Canonicalizer & BPE-Exact Diet GC\nPrefix Freeze + Calibrated Watermark + AgentOCR]
+        C[2. Turn-0 Canonicalizer & BPE-Exact Diet GC\nPrefix Freeze + Calibrated Watermark]
         P[3. Lifecycle-Aware Prose Compressor & TRON Codec\nLexical / Warm-ONNX RAG + Tabular Tool-Result]
         E[4. Economizer & Compiled-SLM Router\nSoft Tail Tool-Gating + Loop Breaker + SLM Dispatch]
         V[5. CPU AST & Fact Verifier\nTree-sitter @block + Complexity Gate < 5ms]
@@ -60,8 +59,8 @@ flowchart LR
     `session_id = XXH3_128(canonical(system_prompt) || workspace_fingerprint || first_user_msg[0..512])`
   * *Phase 2 (Turn-1+ Turn-Bound Alias):* Once the first assistant turn completes, binds `XXH3_64(first_assistant_msg[0..256])` (capturing unique initial `tool_call_id`s and initial generation bytes) as a secondary lookup key in `SessionState`, guaranteeing zero cross-session state bleed even across identical directories.
 
-### 3.2. Turn-0 Prefix Canonicalizer, BPE-Exact Diet GC & Optical History (`core/canonicalizer`, `core/diet_gc`, `core/optical_history`)
-* **Under-the-Hood Target:** **PagedAttention** / **RadixAttention** fixed-block prefix caching vs. quadratic $O(N^2)$ trajectory bloat (**AgentDiet** & **AgentOCR**).
+### 3.2. Turn-0 Prefix Canonicalizer & BPE-Exact Diet GC (`core/canonicalizer`, `core/diet_gc`)
+* **Under-the-Hood Target:** **PagedAttention** / **RadixAttention** fixed-block prefix caching vs. quadratic $O(N^2)$ trajectory bloat (**AgentDiet**).
 * **Turn-0 Prefix Freeze:**
   * On Turn-0 (`session_init`), lexicographically sorts JSON keys across static metadata and `tools[]`, relocates volatile tokens (ISO timestamps, UUIDs, dynamic git state) to the user message tail, and executes initial Turn-0 static prose compression before locking `frozen_prefix_len` in `SessionState`.
   * On Turn-N, offsets `< frozen_prefix_len` are strictly immutable.
@@ -72,9 +71,7 @@ flowchart LR
     2. **Resolved Error Loops:** Stacktraces or failing test logs at turn $t_1$ followed by a passing test run at turn $t_2 > t_1$ $\rightarrow$ collapsed into `[Resolved: test failure at turn #3 fixed at turn #6]`.
     3. **Unreferenced Search Outputs:** `grep` / `list_dir` outputs with zero symbol/path overlap in subsequent turns.
   * Compaction executes **only when** exact $B_{\text{stale}}$ exceeds the **Cache Amortization Threshold** (default: `4,000` model-calibrated tokens), guaranteeing multi-turn cache-read savings exceed the one-time `1.25x` cache-rewrite cost.
-* **Optical Observation History (`optical_history` — AgentOCR Integration):**
-  * When `diet_gc` still leaves `> 6,000` calibrated tokens of non-code historical observations (verbose terminal logs, CI matrices, browser DOM snapshots) and the target model supports vision (`supports_vision == true`), archived observation turns are rasterized on CPU via an embedded bitmap font renderer (`fontdue`, zero browser dependency) into high-contrast `1024x1024` monospace PNG tiles (`> 50%` token reduction vs. raw text).
-  * **Source-Code Precision Guardrail:** Active source code files are **never** rasterized (avoiding ViT `14x14` patch ambiguity on punctuation/indentation) and always remain as AST-anchored text (`@block`).
+* **Optical Observation History (`AgentOCR`) — removed in v3.11:** CPU rasterization of archived observations into PNG tiles is no longer part of the engine. It required a bitmap rasterizer (`fontdue`/`png`) inside the Sans-I/O core and only paid off on vision backends; historical reclamation is delivered by the checkpoint rollover instead.
 
 ### 3.3. Lifecycle-Aware Syntax-Masked Prose Compressor & TRON Codec (`core/compressor` & `core/tron_codec`)
 * **Under-the-Hood Target:** Natural-language entropy (`LLMLingua-2`), RoPE **"Lost in the Middle"** decay (`LongLLMLingua`), and JSON structural token overhead (`TRON / TOON`).
@@ -88,16 +85,14 @@ flowchart LR
   * **Inbound Tool-Result Compaction (`18%–27%` token savings):** Detects homogeneous JSON arrays (`>= 3` objects sharing identical keys) inside `tool_result` / MCP payloads and transcodes them into tabular TRON records (`@tron[id,path,line]\n1|src/auth.ts|42`) with a 1-line schema header.
   * **Outbound Schema & Logit Protection:** Outbound `tools[]` definitions and model-emitted `tool_calls` remain 100% standard JSON so native function-calling parsers and RL-trained tool logits are never disrupted.
 
-### 3.4. Economizer Governance Gate & Compiled Workflow Router (`core/economizer` & `crates/distill`)
+### 3.4. Economizer Governance Gate & Compiled Workflow Router (`core/economizer`)
 * **Under-the-Hood Target:** Action-space logit dilution, degenerate retry loops (**TokenEconomizer**), and frontier-model overuse on deterministic routines (**Workflow Compilation**).
 * **Prefix-Safe Soft Tail Tool-Gating (Zero Schema Mutation):**
   * *Why hard deletion fails:* Because `tools[]` is locked inside the Turn-0 frozen prefix, deleting unused tool definitions mid-session invalidates the entire downstream KV-cache.
   * *Two-Stage Gating:* At **Turn-0**, deterministic workspace heuristics prune provably impossible tool domains *before* `frozen_prefix_len` locks. At **Turn-N**, `tools[]` bytes remain **100% untouched**, while a high-salience soft-gating directive is injected at the tail of the active user message (`[Active Tool Scope: read_file, apply_diff only; ignore all other tools]`). Leveraging RoPE recency bias, this suppresses logit dilution across 20+ MCP tools without invalidating a single prefix byte.
 * **Deterministic Micro-Skill Injection:** Maps AST patterns, file extensions, or error signatures to compact procedural **Micro-Skills** (`20–50` tokens) injected transiently at the prompt tail and evicted on the next turn.
 * **Failure-Loop Circuit Breaker:** Tracks `action_sig = XXH3_64(tool_name || canonical_args)` and `error_sig = XXH3_64(normalized_stderr_head)`. Identical repeats $\ge 2\times$ trigger **Trajectory Collapse** and inject a **Strategy-Pivot Directive** at the tail.
-* **Compiled SLM Sub-Workflow Routing (`crates/distill`):**
-  * *Offline Compilation Flywheel:* The `--audit` Flight Recorder logs verified `(workflow_sig, input, verified_output)` tuples from successful runs. Recurring deterministic sub-workflows (e.g., test-log summarization, commit/PR formatting, boilerplate migrations) are exported as LoRA/SFT datasets to compile lightweight local models (`0.5B–3B` weights).
-  * *Confidence-Gated Dispatch:* When an incoming step matches a registered compiled workflow signature, `economizer` routes it to the local SLM endpoint (`up to 100x` cheaper than frontier APIs) and validates output syntax/schema before returning—falling back transparently to the frontier model on any validation failure.
+* **Compiled SLM Sub-Workflow Routing (`core/economizer`):** *Decision only in v3.11.* `economizer::evaluate_compiled_slm_route` computes a `CompiledSlm` route for stabilized recurring sub-workflows and telemetry records it, but no dispatcher and no offline miner/export crate ship in this workspace. The `crates/distill` LoRA/SFT exporter was removed; `INVARIANTS.md` tracks the gap.
 
 ### 3.5. CPU AST Verifier & Complexity Gate (`core/verifier`)
 * **Under-the-Hood Target:** **BPE Subword Tokenization** weakness in counting line numbers/whitespace vs. LLM strength in symbolic anchoring (`< 5ms` CPU budget).
@@ -204,13 +199,12 @@ flowchart TD
   * Functional equivalence: $\text{Pass@1}_{\text{Symbiotic}} \ge \text{Pass@1}_{\text{Raw}} - 1.0\%$.
   * Tool-calling parity: `0%` regression in tool selection accuracy and JSON argument schema validity.
   * Syntactic integrity: `100%` of reconstructed files parse via Tree-sitter with zero `ERROR` nodes.
-* **Automated 9-Stage Ablation:** Evaluates `Baseline`, `+PrefixLock`, `+AgentDiet_GC`, `+LLMLingua_Prose`, `+TRON_Codec`, `+AgentOCR_History`, `+TokenEconomizer_Gates`, `+AST_Block_Priming`, and `Full Symbiotic (+CompiledSLM)` independently.
+* **9-Stage Ablation (historical):** The split-attribution runner that produced the `BENCHMARKS.md` tables (`bench/harness`, `bench/vllm_probe`) was removed in v3.11. The published numbers stand; the gates below are the ones that still run in CI.
 
-### 5.4. White-Box GPU Inference Probe & Chaos Fuzzing
-* **vLLM / SGLang Prometheus Probe:** Measures `vllm:gpu_prefix_cache_hit_rate` and `vllm:time_to_first_token_seconds` to verify GPU KV-block reuse across text and vision patch tokens.
+### 5.4. Chaos Fuzzing & Latency Gates
 * **1-Byte SSE Fragmentation Fuzzer (`tests/fuzz_sse.rs`):** Asserts byte-for-byte reconstruction equivalence under 1-byte and random chunk splits across `<think>` blocks, tool-call deltas, and UTF-8 boundaries.
 * **CPU Microbenchmarks (`benches/core_latency.rs`):** Enforces `< 3ms` p99 overhead in `ExecutionProfile::Ephemeral` and `< 18ms` p99 in `ExecutionProfile::LongLived` (warm ONNX).
-* **Audit Flight Recorder (`--audit`):** Logs every AgentDiet tombstone, TRON table conversion, AgentOCR tile hash, Micro-Skill injection, Circuit Breaker trip, and compiled-SLM route to local SQLite.
+* **Audit Flight Recorder (`--audit`):** Logs every TRON table conversion, Micro-Skill injection, Circuit Breaker trip, compaction epoch rollover, and compiled-SLM route decision to local SQLite.
 
 ---
 
@@ -218,9 +212,9 @@ flowchart TD
 
 1. **Zero Prefix Mutation:** Bytes at offsets `< frozen_prefix_len` or inside any `cache_control` breakpoint are strictly immutable.
 2. **Prefix-Safe Soft Tool-Gating Only:** Outbound `tools[]` schemas are never deleted or mutated mid-session; tool-space narrowing occurs exclusively via RoPE tail soft-gating (`[Active Tool Scope: ... only; ignore all other tools]`), and diff/priming injections are suppressed during active tool-calling turns.
-3. **BPE-Calibrated Cache Amortization:** Trajectory pruning and optical rasterization execute only when model-calibrated BPE stale token savings exceed watermark thresholds (`4,000` / `6,000` tokens), never via `bytes / 4` heuristics.
+3. **BPE-Calibrated Cache Amortization:** Trajectory pruning executes only when model-calibrated BPE stale token savings clear the amortization watermark (`4,000` tokens), never via `bytes / 4` heuristics.
 4. **Lifecycle Cold-Start Guard:** `ExecutionProfile::Ephemeral` (`cli_wrap`) never initializes ONNX Runtime sessions, guaranteeing `< 10ms` total CLI wrapper overhead.
-5. **Syntax-Masked & Format-Safe Compression Only:** `LLMLingua-2` never touches code fences or schemas; `TRON` transcoding applies only to inbound tabular `tool_result` payloads; `AgentOCR` never rasterizes active source code files.
+5. **Syntax-Masked & Format-Safe Compression Only:** `LLMLingua-2` never touches code fences or schemas; `TRON` transcoding applies only to inbound tabular `tool_result` payloads and never to active source files.
 6. **Never Starve Debugging:** Stacktraces, Circuit-Breaker trips, or failed compiled-SLM schema checks unconditionally escalate to `DEEP` frontier reasoning.
 
 ---
@@ -234,7 +228,6 @@ aphelion/
 │   │   ├── normalizer.rs         # OpenAI/Anthropic mapper, cache_control & Two-Phase Session ID
 │   │   ├── canonicalizer.rs      # Turn-0 key sort + Turn-N byte freeze + XXH3 hash
 │   │   ├── diet_gc.rs            # BPE-calibrated watermark trajectory pruning (AgentDiet)
-│   │   ├── optical_history.rs    # CPU bitmap rasterizer for VLM log history (AgentOCR)
 │   │   ├── compressor.rs         # Lifecycle-aware LLMLingua-2 (Lexical / Warm-ONNX) & LongLLMLingua
 │   │   ├── tron_codec.rs         # Inbound tabular JSON -> TRON/TOON transcoder
 │   │   ├── economizer.rs         # Soft tail tool-gating, micro-skills, loop breaker & SLM route
@@ -243,13 +236,10 @@ aphelion/
 │   │   ├── stream_fsm.rs         # Incremental SSE scanner & rolling distiller
 │   │   └── patcher.rs            # AST byte-span replacer & fallback validator
 │   ├── telemetry/                # Dialect BPE tokenizers (tiktoken-rs + lookup tables) & cost ledger
-│   ├── distill/                  # Flight-Recorder trajectory miner & LoRA/SFT exporter
 │   └── adapters/
-│       ├── cli_wrap/             # Ephemeral wrapper (Profile::Ephemeral, random port, zero daemon)
-│       └── ffi_wasm/             # WASM / C-ABI exports (Profile::LongLived) for 9Router / SDKs
-├── bench/
-│   ├── harness/                  # Shadow A/B runner + 9-stage ablation generator
-│   └── vllm_probe/               # Prometheus GPU KV-cache & TTFT verifier
+│       └── cli_wrap/             # Ephemeral wrapper (Profile::Ephemeral, random port, zero daemon)
+├── benches/
+│   └── core_latency.rs           # Criterion p99 latency gate (< 3ms on 50 KB)
 ├── tests/
 │   └── fuzz_sse.rs               # 1-byte fragmentation & UTF-8 boundary chaos tests
 └── ARCHITECTURE.md
@@ -262,8 +252,6 @@ aphelion/
 | Architectural Component | Reference (Paper / Project / Specification) | Adopted Technical Principle |
 | :--- | :--- | :--- |
 | **Inbound Tabular Payload Codec (`tron_codec`)** | **TRON & TOON (2026)**, *A Benchmark Study of Token-Optimized Formats in Agentic AI*. | Replacing repetitive JSON punctuation and duplicated keys in structured MCP/tool payloads with compact tabular record notation reduces tokens by 18%–27% without breaking deterministic parsing. |
-| **Optical Observation History (`optical_history`)** | **AgentOCR (ACL 2026)**, *Reimagining Agent History via Optical Self-Compression*. | Rendering verbose historical agent observations into compressed monospace images leverages ViT visual token density and visual KV-caching to cut tokens by >50% while retaining >95% text performance. |
-| **Offline Trajectory Distillation & SLM Routing (`distill` & `economizer`)** | **Workflow Compilation (2026)**, *Compiling Agentic Workflows into LLM Weights*. | Distilling stabilized, repetitive agent sub-workflows into dedicated small model weights reduces execution cost by up to two orders of magnitude (100x) compared to frontier models. |
 | **Lifecycle-Aware Prose & RAG Compressor (`compressor`)** | **Jiang et al. (EMNLP 2023)**, *LLMLingua*; **Pan et al. (ACL 2024)**, *LLMLingua-2*; **Jiang et al. (ACL 2024)**, *LongLLMLingua* (Microsoft Research). | Quantized encoder token-classification prunes low-information prose (`4x–20x`), while query-aware U-shaped chunk reordering counteracts "lost in the middle" decay; lifecycle gating avoids ONNX cold-start overhead in ephemeral CLIs. |
 | **BPE-Calibrated Watermark Trajectory Diet (`diet_gc`)** | **AgentDiet (2026)**, *Runtime Trajectory Pruning for Efficient Coding Agents*; **OpenAI `tiktoken` / BPE Tokenizers**. | Deterministic runtime tombstoning of superseded file reads and resolved errors cuts up to 60% of input tokens; model-calibrated BPE counting prevents heuristic threshold drift on symbol-dense code. |
 | **Soft Tail Tool-Gating, Micro-Skills & Loop Circuit Breaker (`economizer`)** | **Microsoft Research (2026)**, *TokenEconomizer: Dynamic Action-Space Governance, Micro-Skill Injection, and Failure-Loop Termination in Autonomous Agents*. | Suppressing irrelevant tools via RoPE tail soft-gating preserves frozen `tools[]` KV-caches while preventing logit dilution, micro-skill injection, and repetitive error loops. |

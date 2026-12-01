@@ -3,11 +3,7 @@ resolver = "2"
 members = [
     "crates/core",
     "crates/telemetry",
-    "crates/distill",
     "crates/adapters/cli_wrap",
-    "crates/adapters/ffi_wasm",
-    "bench/harness",
-    "bench/vllm_probe",
 ]
 
 [workspace.package]

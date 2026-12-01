@@ -10,12 +10,11 @@ Every PR, module, or refactor MUST satisfy all six invariants:
 
 1. **Zero Prefix Mutation:** Bytes at offsets `< frozen_prefix_len` or inside any `cache_control` breakpoint are strictly immutable. Never reorder, strip, or inject bytes inside a frozen prefix.
 2. **Prefix-Safe Soft Tool-Gating Only:** Outbound `tools[]` schemas and descriptions must NEVER be truncated or deleted after Turn-0. Narrow the active tool space exclusively via RoPE tail soft-gating (`[Active Tool Scope: ... only; ignore all other tools]`). Suppress `@patch:@block` and assistant prefill during active tool-calling turns.
-3. **BPE-Calibrated Cache Amortization:** Never use `bytes / 4` heuristics for `diet_gc` or `optical_history` thresholds. Use dialect-calibrated BPE token estimators (`crates/telemetry`), and compact only when stale savings exceed the amortization watermark (`4,000` / `6,000` tokens).
+3. **BPE-Calibrated Cache Amortization:** Never use `bytes / 4` heuristics for `diet_gc` thresholds. Use dialect-calibrated BPE token estimators (`crates/telemetry`), and compact only when stale savings exceed the amortization watermark (`4,000` / `6,000` tokens).
 4. **Lifecycle Cold-Start Guard:** `ExecutionProfile::Ephemeral` (`cli_wrap`) MUST NEVER load ONNX Runtime sessions (`slm-onnx`). Use `LexicalEntropyScorer` (`< 2ms` CPU) for ephemeral invocations; reserve warm ONNX encoders for `ExecutionProfile::LongLived`.
 5. **Syntax-Masked & Format-Safe Compression Only:**
    - `compressor` (`LLMLingua-2` / `LongLLMLingua`) must mask code fences, inline code, JSON/XML, stacktraces, and `tools[]` as `Protected` (`0%` mutation).
    - `tron_codec` transcodes **only inbound homogeneous JSON arrays** inside `tool_result` payloads; outbound `tool_calls` remain 100% standard JSON.
-   - `optical_history` (`AgentOCR`) must **never** rasterize active source code files.
 6. **Never Starve Debugging:** Stacktraces (`Error:`, `Traceback`, `panic:`), failing test outputs, or Circuit-Breaker trips (`>= 2x` identical action/error) unconditionally escalate complexity to `DEEP`, disabling thought-stream priming.
 
 ---

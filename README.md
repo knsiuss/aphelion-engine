@@ -137,7 +137,7 @@ CPU overhead (`ExecutionProfile::Ephemeral`, Criterion): `266 µs` (10 KB) | `1.
 ## Documentation
 
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — Sans-I/O pipeline design and wire invariants
-- [BENCHMARKS.md](./BENCHMARKS.md) — 9-stage ablation tables and Criterion latency numbers
+- [BENCHMARKS.md](./BENCHMARKS.md) — ablation tables (historical) and Criterion latency numbers
 - [AGENTS.md](./AGENTS.md) — Hard invariants and `< 250` lines/file engineering rules
 
 MIT License.

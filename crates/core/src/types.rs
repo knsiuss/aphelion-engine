@@ -65,7 +65,6 @@ pub struct PipelineFlags {
     pub diet_gc: bool,
     pub llmlingua_prose: bool,
     pub tron_codec: bool,
-    pub optical_history: bool,
     pub economizer_gates: bool,
     pub ast_block_priming: bool,
 }
@@ -77,7 +76,6 @@ impl PipelineFlags {
             diet_gc: false,
             llmlingua_prose: false,
             tron_codec: false,
-            optical_history: false,
             economizer_gates: false,
             ast_block_priming: false,
         }
@@ -89,7 +87,6 @@ impl PipelineFlags {
             diet_gc: true,
             llmlingua_prose: true,
             tron_codec: true,
-            optical_history: true,
             economizer_gates: true,
             ast_block_priming: true,
         }

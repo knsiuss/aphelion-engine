@@ -17,7 +17,6 @@ pub mod ingress_anthropic;
 pub mod ingress_opt;
 pub mod ingress_trim;
 pub mod normalizer;
-pub mod optical_history;
 pub mod output_opt;
 pub mod patcher;
 pub mod prefix_ledger;
@@ -127,9 +126,6 @@ pub fn prepare_request_with_flags(
             }
             if flags.diet_gc {
                 compaction::run_amortized_compaction(&mut ir, state);
-            }
-            if flags.optical_history {
-                optical_history::rasterize_if_eligible(&mut ir, state);
             }
             if flags.llmlingua_prose && has_new_ingress {
                 compressor::compress_masked_prose(&mut ir, profile, state);

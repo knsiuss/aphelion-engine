@@ -68,30 +68,6 @@ impl TurnTelemetry {
         let slm_cost = (self.slm_tokens as f64) * rates.local_slm_per_m / 1_000_000.0;
         in_cost + out_cost + slm_cost
     }
-
-    /// Self-Doubt Hedge Density (`delta_hedge`) per 100 `<think>` tokens.
-    pub fn hedge_density(&self) -> f64 {
-        if self.think_output_tokens == 0 {
-            return 0.0;
-        }
-        (self.hedge_count as f64 * 100.0) / (self.think_output_tokens as f64)
-    }
-
-}
-
-/// Counts self-doubt hedge phrases inside a `<think>` trace.
-pub fn count_self_doubt_hedges(think_text: &str) -> usize {
-    let lower = think_text.to_ascii_lowercase();
-    const HEDGES: &[&str] = &[
-        "wait,",
-        "let me double check",
-        "actually,",
-        "hmm",
-        "hold on",
-        "on second thought",
-        "let me re-read",
-    ];
-    HEDGES.iter().map(|h| lower.matches(h).count()).sum()
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
