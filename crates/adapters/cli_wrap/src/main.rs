@@ -35,6 +35,10 @@ async fn main() -> ExitCode {
             };
             return run_audit_export(&db_path, out);
         }
+        Some("--version" | "-V") => {
+            println!("aphelion {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
         Some("--help" | "-h") | None => {
             print_usage();
             return if args.is_empty() {

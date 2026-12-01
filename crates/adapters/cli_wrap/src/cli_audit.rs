@@ -44,4 +44,5 @@ pub fn print_usage() {
     eprintln!("  aphelion doctor");
     eprintln!("  aphelion --audit-summary [--provider <name>] [--model <sub >] [--last <1h|24h|7d>]");
     eprintln!("  aphelion --audit-export <output.jsonl>");
+    eprintln!("  aphelion --version | --help");
 }
