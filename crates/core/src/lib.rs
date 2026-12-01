@@ -116,6 +116,10 @@ pub fn prepare_request_with_flags(
             }
         }
         WorkloadClass::AgenticLoop => {
+            if flags.tron_codec {
+                let mutable_start = ir.mutable_ingress_start();
+                tron_codec::transcode_inbound_tool_results(&mut ir, mutable_start);
+            }
             if flags.tron_codec || flags.diet_gc {
                 let mut record = state.prefix_ledger.get_or_insert_mut(key.clone()).clone();
                 ingress_opt::optimize_ingress_messages(&mut ir, &mut record, profile);

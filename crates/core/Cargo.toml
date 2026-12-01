@@ -38,8 +38,13 @@ path = "../../tests/api_contracts.rs"
 name = "universal_workloads"
 path = "../../tests/universal_workloads.rs"
 
+[[test]]
+name = "properties_v40"
+path = "../../tests/properties_v40.rs"
+
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
+proptest = "1.5"
 
 [[bench]]
 name = "core_latency"

@@ -117,15 +117,6 @@ pub fn is_safe_low_reasoning_turn(ir: &NormalizedRequest) -> bool {
     is_short_confirm || is_passing_test
 }
 
-/// Returns true if a `flash_first` combo session should latch onto the Frontier model
-/// (deep reasoning, failure/traceback in tail, or circuit breaker tripped).
-pub fn should_escalate_to_frontier(ir: &NormalizedRequest) -> bool {
-    if ir.complexity == Complexity::Deep || ir.stage_stats.circuit_breaker_tripped {
-        return true;
-    }
-    contains_any_failure_marker(&extract_tail_text(&ir.root))
-}
-
 fn estimate_messages_tokens(root: &Value) -> usize {
     if let Some(msgs) = root.get("messages").or_else(|| root.get("input")) {
         estimate_calibrated_tokens(&msgs.to_string())

@@ -97,7 +97,7 @@ fn validate_anthropic(messages: &[Value]) -> Result<(), CoreError> {
                         .to_owned(),
                 ));
             }
-            let result_ids = extract_anthropic_tool_result_ids(msg);
+            let result_ids = extract_anthropic_block_ids(msg, "tool_result", "tool_use_id");
             for id in &pending_use_ids {
                 if !result_ids.contains(id) {
                     return Err(CoreError::InvalidMessageGraph(format!(
@@ -106,14 +106,14 @@ fn validate_anthropic(messages: &[Value]) -> Result<(), CoreError> {
                 }
             }
             pending_use_ids.clear();
-        } else if role == "user" && !extract_anthropic_tool_result_ids(msg).is_empty() {
+        } else if role == "user" && !extract_anthropic_block_ids(msg, "tool_result", "tool_use_id").is_empty() {
             return Err(CoreError::InvalidMessageGraph(
                 "orphaned Anthropic tool_result without preceding tool_use".to_owned(),
             ));
         }
 
         if role == "assistant" {
-            pending_use_ids = extract_anthropic_tool_use_ids(msg);
+            pending_use_ids = extract_anthropic_block_ids(msg, "tool_use", "id");
         }
         prev_role = Some(role);
     }
@@ -135,30 +135,13 @@ fn is_empty_content(content: Option<&Value>) -> bool {
     }
 }
 
-fn extract_anthropic_tool_use_ids(msg: &Value) -> HashSet<&str> {
-    let mut ids = HashSet::new();
-    if let Some(blocks) = msg.get("content").and_then(Value::as_array) {
-        for b in blocks {
-            if b.get("type").and_then(Value::as_str) == Some("tool_use") {
-                if let Some(id) = b.get("id").and_then(Value::as_str) {
-                    ids.insert(id);
-                }
-            }
-        }
-    }
-    ids
-}
-
-fn extract_anthropic_tool_result_ids(msg: &Value) -> HashSet<&str> {
-    let mut ids = HashSet::new();
-    if let Some(blocks) = msg.get("content").and_then(Value::as_array) {
-        for b in blocks {
-            if b.get("type").and_then(Value::as_str) == Some("tool_result") {
-                if let Some(id) = b.get("tool_use_id").and_then(Value::as_str) {
-                    ids.insert(id);
-                }
-            }
-        }
-    }
-    ids
+fn extract_anthropic_block_ids<'a>(msg: &'a Value, block_type: &str, id_field: &str) -> HashSet<&'a str> {
+    let Some(blocks) = msg.get("content").and_then(Value::as_array) else {
+        return HashSet::new();
+    };
+    blocks
+        .iter()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some(block_type))
+        .filter_map(|b| b.get(id_field).and_then(Value::as_str))
+        .collect()
 }

@@ -4,10 +4,13 @@ use serde_json::{Map, Value};
 /// Transcodes ONLY inbound homogeneous JSON arrays (>= 3 objects with identical keys)
 /// inside `tool_result`, `role == "tool"`, or OpenAI Responses `function_call_output` payloads
 /// into tabular `@tron[k1,k2,...]`. Outbound `tools[]` and `tool_calls` remain 100% standard JSON.
-pub fn transcode_inbound_tool_results(ir: &mut NormalizedRequest) {
+///
+/// `mutable_start` is the first message/item index the caller may rewrite; everything below it
+/// belongs to the frozen prefix and is never touched, so the KV cache stays valid.
+pub fn transcode_inbound_tool_results(ir: &mut NormalizedRequest, mutable_start: usize) {
     // OpenAI Responses API `input[]` items of type `function_call_output`
     if let Some(items) = ir.root.get_mut("input").and_then(Value::as_array_mut) {
-        for item in items {
+        for item in items.iter_mut().skip(mutable_start) {
             if item.get("type").and_then(Value::as_str) == Some("function_call_output") {
                 if let Some(raw) = item.get("output").and_then(Value::as_str) {
                     if let Some(tron) = try_encode_tron_table(raw) {

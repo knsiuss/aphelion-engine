@@ -69,14 +69,6 @@ impl TurnTelemetry {
         in_cost + out_cost + slm_cost
     }
 
-    /// Reasoning-to-Action ratio (`rho_RA`).
-    pub fn reasoning_to_action_ratio(&self) -> f64 {
-        if self.action_output_tokens == 0 {
-            return self.think_output_tokens as f64;
-        }
-        self.think_output_tokens as f64 / self.action_output_tokens as f64
-    }
-
     /// Self-Doubt Hedge Density (`delta_hedge`) per 100 `<think>` tokens.
     pub fn hedge_density(&self) -> f64 {
         if self.think_output_tokens == 0 {
@@ -85,10 +77,6 @@ impl TurnTelemetry {
         (self.hedge_count as f64 * 100.0) / (self.think_output_tokens as f64)
     }
 
-    /// AST Bloat Delta (`Delta_AST`).
-    pub fn ast_bloat_delta(&self) -> isize {
-        self.ast_nodes_after as isize - self.ast_nodes_before as isize
-    }
 }
 
 /// Counts self-doubt hedge phrases inside a `<think>` trace.
@@ -136,10 +124,4 @@ impl SessionCostSummary {
         (saved * 100.0) / (self.total_raw_tokens as f64)
     }
 
-    pub fn cost_savings_pct(&self) -> f64 {
-        if self.baseline_cost_usd <= 0.0 {
-            return 0.0;
-        }
-        ((self.baseline_cost_usd - self.optimized_cost_usd) * 100.0) / self.baseline_cost_usd
-    }
 }

@@ -1,14 +1,8 @@
-use crate::defaults::{
-    DEFAULT_CACHE_DROP_BREAKER_THRESHOLD, DEFAULT_COMPACTION_THRESHOLD_TOKENS,
-    DEFAULT_MAX_LEDGER_SESSIONS,
-};
-use crate::diet_gc::estimate_calibrated_tokens;
+use crate::defaults::{DEFAULT_CACHE_DROP_BREAKER_THRESHOLD, DEFAULT_MAX_LEDGER_SESSIONS};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 
-/// High watermark for amortized macro-compaction (from centralized `defaults`).
-pub const MACRO_COMPACTION_WATERMARK_TOKENS: usize = DEFAULT_COMPACTION_THRESHOLD_TOKENS;
 /// Minimum rolling cache-hit ratio on turns >= 3 before tripping `FrozenPrefixPass`.
 pub const CACHE_DROP_BREAKER_THRESHOLD: f64 = DEFAULT_CACHE_DROP_BREAKER_THRESHOLD;
 const MAX_LEDGER_SESSIONS: usize = DEFAULT_MAX_LEDGER_SESSIONS;
@@ -98,10 +92,6 @@ impl PrefixLedger {
             self.lru_order.push_back(key.clone());
         }
         self.entries.insert(key, record);
-    }
-
-    pub fn active_key(session_id: Option<u128>, model: &str) -> LedgerKey {
-        Self::tenant_key(0, session_id, "default", model)
     }
 
     pub fn tenant_key(
@@ -225,25 +215,4 @@ fn message_slot_compatible(incoming: &Value, frozen: &Value) -> bool {
 pub fn commit_outbound_messages(messages: &[Value], record: &mut FrozenSessionRecord) {
     record.frozen_messages = messages.to_vec();
     record.committed_len = messages.len();
-}
-
-pub fn should_run_macro_compaction(
-    messages: &[Value],
-    stale_tokens: usize,
-    projected_future_turns: usize,
-    breaker_tripped: bool,
-) -> bool {
-    if breaker_tripped || stale_tokens == 0 {
-        return false;
-    }
-    let total_tokens: usize = messages
-        .iter()
-        .map(|m| estimate_calibrated_tokens(&m.to_string()))
-        .sum();
-    if total_tokens < MACRO_COMPACTION_WATERMARK_TOKENS {
-        return false;
-    }
-    let re_prefill_tokens = total_tokens.saturating_sub(stale_tokens);
-    let projected_saved_reads = stale_tokens.saturating_mul(projected_future_turns);
-    re_prefill_tokens.saturating_mul(10) < projected_saved_reads
 }

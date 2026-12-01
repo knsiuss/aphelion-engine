@@ -117,14 +117,6 @@ fn evaluate_compiled_slm_route(
     }
 }
 
-/// Validates local compiled SLM JSON output; on schema failure caller falls back to frontier & DEEP.
-pub fn validate_slm_output(raw: &[u8]) -> bool {
-    let Ok(val) = serde_json::from_slice::<Value>(raw) else {
-        return false;
-    };
-    val.get("choices").is_some() || val.get("content").is_some()
-}
-
 fn extract_last_message_text(root: &Value) -> Option<String> {
     let last = root.get("messages")?.as_array()?.last()?;
     if let Some(s) = last.get("content").and_then(Value::as_str) {

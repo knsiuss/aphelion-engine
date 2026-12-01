@@ -94,16 +94,8 @@ impl ComboPool {
         }
     }
 
-    pub fn resolve_slots(&self, requested_model: &str, fallbacks: &[String]) -> Vec<ResolvedSlot> {
-        self.resolve_slots_adaptive(requested_model, fallbacks, None, false, None, None, true)
-    }
-
     pub fn resolve_slots_for_session(&self, requested_model: &str, fallbacks: &[String], session_id: Option<&str>, escalate: bool) -> Vec<ResolvedSlot> {
         self.resolve_slots_adaptive(requested_model, fallbacks, session_id, escalate, None, None, true)
-    }
-
-    pub fn resolve_slots_with_vault(&self, requested_model: &str, fallbacks: &[String], session_id: Option<&str>, escalate: bool, vault: Option<&AccountVault>, quotas: Option<&QuotaTracker>) -> Vec<ResolvedSlot> {
-        self.resolve_slots_adaptive(requested_model, fallbacks, session_id, escalate, vault, quotas, true)
     }
 
     #[allow(clippy::too_many_arguments)]

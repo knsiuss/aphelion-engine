@@ -44,10 +44,6 @@ pub fn decode_incoming_body_bounded(
     }
 }
 
-pub fn decode_incoming_body(headers: &HeaderMap, raw: &[u8]) -> Vec<u8> {
-    decode_incoming_body_bounded(headers, raw, 64 * 1024 * 1024).unwrap_or_else(|| raw.to_vec())
-}
-
 pub fn has_bypass_header(headers: &HeaderMap) -> bool {
     headers
         .get("x-aphelion-bypass")

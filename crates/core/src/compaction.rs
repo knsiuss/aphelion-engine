@@ -2,29 +2,14 @@ use crate::defaults::{
     DEFAULT_COMPACTION_THRESHOLD_TOKENS, DEFAULT_LOCKED_TAIL_MESSAGES,
     DEFAULT_PROJECTED_REMAINING_TURNS,
 };
-use crate::diet_gc::estimate_calibrated_tokens;
+use crate::diet_gc::{estimate_calibrated_tokens, reclaim_is_amortized};
 use crate::prefix_ledger::{commit_outbound_messages, FrozenSessionRecord};
 use crate::types::{CompactMode, Dialect, NormalizedRequest, SessionState};
 use serde_json::{json, Value};
 
 /// Amortized Break-Even Gate for Macro-Compaction:
 /// Strictly NO per-turn micro-GC. Triggers ONLY when `mode == Force` OR (`mode == Auto` AND
-/// `total_tokens >= threshold` AND `post_compact_tokens * 1.0 < tokens_reclaimed * 0.10 * turns`).
-pub fn should_compact(
-    messages: &[Value],
-    mode: CompactMode,
-    threshold_tokens: usize,
-    breaker_tripped: bool,
-) -> Option<(usize, usize)> {
-    should_compact_with_tail(
-        messages,
-        mode,
-        threshold_tokens,
-        DEFAULT_LOCKED_TAIL_MESSAGES,
-        breaker_tripped,
-    )
-}
-
+/// `total_tokens >= threshold` AND the reclaimed tokens clear the 10:1 asymmetric watermark).
 pub fn should_compact_with_tail(
     messages: &[Value],
     mode: CompactMode,
@@ -51,7 +36,6 @@ pub fn should_compact_with_tail(
         .sum();
     let checkpoint_est = 120usize;
     let tokens_reclaimed = middle_tokens.saturating_sub(checkpoint_est);
-    let post_compact_tokens = total_tokens.saturating_sub(tokens_reclaimed);
 
     if mode == CompactMode::Force {
         return Some((total_tokens, tokens_reclaimed));
@@ -61,15 +45,14 @@ pub fn should_compact_with_tail(
         return None;
     }
 
-    // Amortized cost inequality: post_compact * 1.0 < reclaimed * 0.10 * projected_remaining_turns
-    let re_prefill_cost = post_compact_tokens as f64;
-    let projected_savings =
-        (tokens_reclaimed as f64) * 0.10 * (DEFAULT_PROJECTED_REMAINING_TURNS as f64);
-    if re_prefill_cost < projected_savings {
-        Some((total_tokens, tokens_reclaimed))
-    } else {
-        None
-    }
+    // Amortized cost inequality: post_compact * 1.0 < reclaimed * 0.10 * projected_remaining_turns.
+    reclaim_is_amortized(
+        total_tokens,
+        tokens_reclaimed,
+        DEFAULT_PROJECTED_REMAINING_TURNS,
+        breaker_tripped,
+    )
+    .then_some((total_tokens, tokens_reclaimed))
 }
 
 /// Root- & Tail-Preserving Structured Checkpoint with Atomic `PrefixLedger` Epoch Rollover:

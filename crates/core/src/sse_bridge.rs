@@ -127,7 +127,7 @@ impl OpenAiToAnthropicSseBridge {
         };
         if let Some(rc) = delta.get("reasoning_content").and_then(Value::as_str) {
             if !rc.is_empty() {
-                let idx = self.ensure_thinking_block(out);
+                let idx = self.ensure_content_block(true, out);
                 emit_event(
                     out,
                     "content_block_delta",
@@ -137,7 +137,7 @@ impl OpenAiToAnthropicSseBridge {
         }
         if let Some(txt) = delta.get("content").and_then(Value::as_str) {
             if !txt.is_empty() {
-                let idx = self.ensure_text_block(out);
+                let idx = self.ensure_content_block(false, out);
                 emit_event(
                     out,
                     "content_block_delta",
@@ -172,27 +172,24 @@ impl OpenAiToAnthropicSseBridge {
         self.active = ActiveBlock::None;
     }
 
-    fn ensure_thinking_block(&mut self, out: &mut Vec<u8>) -> usize {
-        if let ActiveBlock::Thinking(i) = self.active {
-            return i;
+    /// Opens (or reuses) the current thinking/text block. Both Anthropic block kinds share the
+    /// same lifecycle, so one helper keeps them from drifting apart.
+    fn ensure_content_block(&mut self, thinking: bool, out: &mut Vec<u8>) -> usize {
+        match (&self.active, thinking) {
+            (ActiveBlock::Thinking(i), true) => return *i,
+            (ActiveBlock::Text(i), false) => return *i,
+            _ => {}
         }
         self.close_active_block(out);
         let idx = self.next_block_idx;
         self.next_block_idx += 1;
-        emit_event(out, "content_block_start", &json!({ "type": "content_block_start", "index": idx, "content_block": { "type": "thinking", "thinking": "" } }));
-        self.active = ActiveBlock::Thinking(idx);
-        idx
-    }
-
-    fn ensure_text_block(&mut self, out: &mut Vec<u8>) -> usize {
-        if let ActiveBlock::Text(i) = self.active {
-            return i;
-        }
-        self.close_active_block(out);
-        let idx = self.next_block_idx;
-        self.next_block_idx += 1;
-        emit_event(out, "content_block_start", &json!({ "type": "content_block_start", "index": idx, "content_block": { "type": "text", "text": "" } }));
-        self.active = ActiveBlock::Text(idx);
+        let block = if thinking {
+            json!({ "type": "content_block_start", "index": idx, "content_block": { "type": "thinking", "thinking": "" } })
+        } else {
+            json!({ "type": "content_block_start", "index": idx, "content_block": { "type": "text", "text": "" } })
+        };
+        emit_event(out, "content_block_start", &block);
+        self.active = if thinking { ActiveBlock::Thinking(idx) } else { ActiveBlock::Text(idx) };
         idx
     }
 
