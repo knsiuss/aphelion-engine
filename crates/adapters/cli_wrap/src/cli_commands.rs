@@ -10,7 +10,7 @@ pub fn run_doctor() {
     let port = GatewayConfig::env_port(DEFAULT_GATEWAY_PORT);
     let anthropic_base = format!("http://{DEFAULT_LOCAL_HOST}:{port}");
 
-    println!("Aphelion v3.8 Doctor — Universal Agent Harness Onboarding");
+    println!("Aphelion v{} Doctor — Universal Agent Harness Onboarding", env!("CARGO_PKG_VERSION"));
     println!("Start gateway: aphelion serve --port {port} --audit");
     println!("Open dashboard: aphelion ui --port {port}\n");
 

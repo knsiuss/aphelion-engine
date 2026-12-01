@@ -108,9 +108,9 @@ async fn run_gateway_mode(args: &[String]) -> ExitCode {
     };
 
     let mode_tag = if cfg.public { "public" } else { "local" };
-    eprintln!("[aphelion v3.8] listening on http://{local_addr} (mode={mode_tag}) -> {primary}");
+    eprintln!("[aphelion v{}] listening on http://{local_addr} (mode={mode_tag}) -> {primary}", env!("CARGO_PKG_VERSION"));
     if !cfg.public {
-        eprintln!("[aphelion v3.8] local dashboard: http://{local_addr}/ui");
+        eprintln!("[aphelion v{}] local dashboard: http://{local_addr}/ui", env!("CARGO_PKG_VERSION"));
     }
 
     let state = Arc::new(ProxyState::with_config(

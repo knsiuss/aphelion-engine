@@ -135,7 +135,7 @@ pub fn run_init_cmd() -> ExitCode {
             let _ = std::fs::write(&combos_path, text);
         }
     }
-    println!("Aphelion v3.8 initialized in {}", dir.display());
+    println!("Aphelion v{} initialized in {}", env!("CARGO_PKG_VERSION"), dir.display());
     println!("  1. Add accounts:  aphelion auth add deepseek-main --provider deepseek --url https://api.deepseek.com --key sk-... --dialect openai --tier cheap");
     println!("  2. Start gateway: aphelion serve --port 18789 --audit");
     println!("  3. Open Web UI:   http://127.0.0.1:18789/ui");

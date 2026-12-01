@@ -218,7 +218,8 @@ async fn public_guard_enforces_401_ssrf_403_tenant_isolation_and_metrics() {
     let client = reqwest::Client::new();
 
     let h = client.get(format!("{base}/health")).send().await.unwrap();
-    assert!(h.status() == 200 && h.text().await.unwrap().contains(r#""version":"3.0","mode":"public""#));
+    let health = h.text().await.unwrap();
+    assert!(health.contains(concat!(r#""version":""#, env!("CARGO_PKG_VERSION"), r#"","mode":"public""#)), "health: {health}");
     let m = client.get(format!("{base}/metrics")).send().await.unwrap();
     assert!(m.status() == 200 && m.text().await.unwrap().contains("aphelion_requests_total"));
     assert_eq!(client.post(format!("{base}/v1/chat/completions")).body("{}").send().await.unwrap().status(), 401);

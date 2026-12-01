@@ -205,5 +205,8 @@ pub fn is_forbidden_ip(ip: IpAddr) -> bool {
 
 pub fn render_health_json(public_mode: bool) -> String {
     let mode = if public_mode { "public" } else { "local" };
-    format!(r#"{{"status":"ok","version":"3.0","mode":"{mode}"}}"#)
+    format!(
+        r#"{{"status":"ok","version":"{}","mode":"{mode}"}}"#,
+        env!("CARGO_PKG_VERSION")
+    )
 }
